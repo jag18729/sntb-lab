@@ -1,0 +1,20 @@
+# Homelab overlay — phase 4 placeholder. Before use:
+#  - swap IPA_DOMAIN/IPA_REALM if a real owned domain replaces sntb.lab
+#  - patch both Services to type LoadBalancer with fixed MetalLB/kube-vip IPs
+#    (metallb.universe.tf/loadBalancerIPs annotation) — these IPs go into the
+#    parent zone's NS delegation for ipa.<domain>
+#  - set an explicit storageClassName (e.g. longhorn) on the volumeClaimTemplates
+#  - pin the image to a digest; move the admin secret to SOPS+age
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../base
+
+configMapGenerator:
+  - name: freeipa-config
+    options:
+      disableNameSuffixHash: true
+    literals:
+      - IPA_DOMAIN=ipa.sntb.lab
+      - IPA_REALM=IPA.SNTB.LAB

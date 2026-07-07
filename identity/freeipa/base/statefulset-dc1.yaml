@@ -1,0 +1,83 @@
+# dc1 — first master. Unattended ipa-server-install on first boot (~10 min),
+# then all state lives on the /data PVC; later boots just start services.
+# NEVER scale above 1: a FreeIPA DC is an individually-identified server.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: freeipa-dc1
+  labels:
+    app.kubernetes.io/name: freeipa
+    app.kubernetes.io/instance: dc1
+spec:
+  serviceName: freeipa-dc1
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: freeipa
+      app.kubernetes.io/instance: dc1
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: freeipa
+        app.kubernetes.io/instance: dc1
+    spec:
+      terminationGracePeriodSeconds: 120
+      containers:
+        - name: freeipa
+          image: quay.io/freeipa/freeipa-server:rocky-9
+          args:
+            - ipa-server-install
+            - -U
+            - --realm=$(IPA_REALM)
+            - --domain=$(IPA_DOMAIN)
+            - --setup-dns
+            - --auto-forwarders
+            - --no-dnssec-validation
+            - --no-ntp
+            - --skip-mem-check
+          env:
+            - name: IPA_DOMAIN
+              valueFrom:
+                configMapKeyRef: {name: freeipa-config, key: IPA_DOMAIN}
+            - name: IPA_REALM
+              valueFrom:
+                configMapKeyRef: {name: freeipa-config, key: IPA_REALM}
+            # Pins the IPA identity independent of the kube pod hostname.
+            - name: IPA_SERVER_HOSTNAME
+              value: dc1.$(IPA_DOMAIN)
+            # Seeds both Directory Manager and admin passwords (image behavior).
+            - name: PASSWORD
+              valueFrom:
+                secretKeyRef: {name: freeipa-passwords, key: password}
+          securityContext:
+            # systemd-in-container; hardening to a capability set is tracked in phase 5
+            privileged: true
+          resources:
+            requests: {cpu: "1", memory: 2Gi}
+            limits: {memory: 3Gi}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: run,  mountPath: /run}
+            - {name: tmp,  mountPath: /tmp}
+          # First boot runs a full server install — allow up to 30 min.
+          startupProbe:
+            tcpSocket: {port: 389}
+            periodSeconds: 20
+            failureThreshold: 90
+          readinessProbe:
+            tcpSocket: {port: 389}
+            periodSeconds: 15
+          # No liveness probe on purpose: restarting a DC mid-operation does
+          # more damage than a slow one; alerting belongs to ipa-healthcheck.
+      volumes:
+        - name: run
+          emptyDir: {medium: Memory}
+        - name: tmp
+          emptyDir: {medium: Memory}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests: {storage: 10Gi}

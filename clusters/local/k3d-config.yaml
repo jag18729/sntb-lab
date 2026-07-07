@@ -1,0 +1,35 @@
+# k3d cluster for SNTB phase 1.  Create with:
+#   k3d cluster create --config clusters/local/k3d-config.yaml
+apiVersion: k3d.io/v1alpha5
+kind: Simple
+metadata:
+  name: sntb-local
+servers: 1
+agents: 0
+
+# Host-port mappings into the cluster's klipper-lb (Service type LoadBalancer).
+# The k3d loadbalancer proxies TCP only; UDP 53 is mapped directly on the
+# server node. From the Mac, use TCP (dig +tcp -p 4053; krb5 with
+# udp_preference_limit=1).
+ports:
+  - port: "4443:443"
+    nodeFilters: [loadbalancer]
+  - port: "4380:80"
+    nodeFilters: [loadbalancer]
+  - port: "4389:389"
+    nodeFilters: [loadbalancer]
+  - port: "4636:636"
+    nodeFilters: [loadbalancer]
+  - port: "4088:88"
+    nodeFilters: [loadbalancer]
+  - port: "4464:464"
+    nodeFilters: [loadbalancer]
+  - port: "4053:53"
+    nodeFilters: [loadbalancer]
+  - port: "4053:53/udp"
+    nodeFilters: ["server:0"]
+
+options:
+  k3d:
+    wait: true
+    timeout: 120s

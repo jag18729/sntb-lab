@@ -1,0 +1,47 @@
+# One Service per DC. FreeIPA replicas are individually-addressed servers;
+# a shared Service would break replica installs and cert validation.
+apiVersion: v1
+kind: Service
+metadata:
+  name: freeipa-dc1
+  labels:
+    app.kubernetes.io/name: freeipa
+    app.kubernetes.io/instance: dc1
+spec:
+  selector:
+    app.kubernetes.io/name: freeipa
+    app.kubernetes.io/instance: dc1
+  ports:
+    - {name: http,          port: 80,  protocol: TCP}
+    - {name: https,         port: 443, protocol: TCP}
+    - {name: ldap,          port: 389, protocol: TCP}
+    - {name: ldaps,         port: 636, protocol: TCP}
+    - {name: kerberos-tcp,  port: 88,  protocol: TCP}
+    - {name: kerberos-udp,  port: 88,  protocol: UDP}
+    - {name: kpasswd-tcp,   port: 464, protocol: TCP}
+    - {name: kpasswd-udp,   port: 464, protocol: UDP}
+    - {name: dns-tcp,       port: 53,  protocol: TCP}
+    - {name: dns-udp,       port: 53,  protocol: UDP}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: freeipa-dc2
+  labels:
+    app.kubernetes.io/name: freeipa
+    app.kubernetes.io/instance: dc2
+spec:
+  selector:
+    app.kubernetes.io/name: freeipa
+    app.kubernetes.io/instance: dc2
+  ports:
+    - {name: http,          port: 80,  protocol: TCP}
+    - {name: https,         port: 443, protocol: TCP}
+    - {name: ldap,          port: 389, protocol: TCP}
+    - {name: ldaps,         port: 636, protocol: TCP}
+    - {name: kerberos-tcp,  port: 88,  protocol: TCP}
+    - {name: kerberos-udp,  port: 88,  protocol: UDP}
+    - {name: kpasswd-tcp,   port: 464, protocol: TCP}
+    - {name: kpasswd-udp,   port: 464, protocol: UDP}
+    - {name: dns-tcp,       port: 53,  protocol: TCP}
+    - {name: dns-udp,       port: 53,  protocol: UDP}

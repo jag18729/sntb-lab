@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: identity
+  labels:
+    # FreeIPA pods run systemd and need privileged; exempt from restricted PSS.
+    pod-security.kubernetes.io/enforce: privileged

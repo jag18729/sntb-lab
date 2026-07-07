@@ -1,0 +1,127 @@
+# SNTB Master Plan — Identity Subsystem (FreeIPA on Kubernetes)
+
+**Goal:** replace per-host local accounts and scattered SSH keys ("Linux-Auth")
+with two FreeIPA domain controllers providing centralized users, Kerberos SSO,
+host-based access control (HBAC), and centralized sudo — built first on this
+workstation, then promoted to the home lab as part of the Space Network Test Bed.
+
+**Naming (placeholder — swap before phase 4 if you own a real domain):**
+
+| Item | Value |
+|------|-------|
+| Parent lab domain | `sntb.lab` (DNS + DHCP hosted externally, not by FreeIPA) |
+| IPA-managed subzone | `ipa.sntb.lab` (delegated to the DCs) |
+| Kerberos realm | `IPA.SNTB.LAB` |
+| Domain controllers | `dc1.ipa.sntb.lab`, `dc2.ipa.sntb.lab` |
+
+> Using a subdomain of a domain you actually own (e.g. `ipa.example.com`) is the
+> professional choice — it avoids TLS/DNS ambiguity forever. `.lab` is fine for a
+> disconnected test bed. The domain is a single variable in the overlay config.
+
+---
+
+## Phase 0 — Workstation bootstrap
+
+This Mac is Apple Silicon (arm64) with no container tooling installed yet.
+
+- [ ] Install a Docker engine: **OrbStack** (recommended on Apple Silicon — lighter,
+      faster networking) or Docker Desktop. Give the VM ≥ 6 GB RAM: each FreeIPA DC
+      wants ~2 GB, plus k3s overhead.
+- [ ] `make tools` — installs k3d, kubectl, kustomize via Homebrew.
+- [ ] Verified already: `quay.io/freeipa/freeipa-server:rocky-9` is multi-arch
+      (amd64 + arm64), so the DCs run natively — no Rosetta/QEMU emulation.
+
+## Phase 1 — First DC on local k3d
+
+- [ ] `make up` — creates the `sntb-local` k3d cluster from
+      `clusters/local/k3d-config.yaml` and applies CoreDNS overrides so
+      `dc1/dc2.ipa.sntb.lab` resolve inside the cluster.
+- [ ] `make deploy` — generates the admin password secret, applies the `local`
+      overlay. dc1 runs an unattended `ipa-server-install` (~10 min; watch with
+      `make logs-dc1`).
+- [ ] Validate: `make kinit-test`, log into the WebUI at `https://localhost:4443`
+      (accept the IPA CA cert or import it), `ipa server-find`.
+- [ ] Exit criteria: dc1 healthy across pod restarts (`kubectl delete pod
+      freeipa-dc1-0` → comes back configured from the `/data` PVC, no reinstall).
+
+## Phase 2 — Second DC + replication
+
+- [ ] dc2 waits for dc1 (init container), then runs `ipa-replica-install` with
+      CA and DNS roles — full topology, either DC can serve everything.
+- [ ] Validate replication: create a user via dc1, read it via dc2
+      (`ipa user-find --all` against each server).
+- [ ] Failover drill: scale dc1 to 0, confirm kinit + LDAP against dc2 still work,
+      scale dc1 back, confirm replication convergence
+      (`ipa topologysegment-find domain`).
+- [ ] Exit criteria: documented failover behavior; both DCs survive restarts.
+
+## Phase 3 — Identity design + client enrollment (the "get off Linux-Auth" part)
+
+Design the directory the way production would:
+
+- [ ] User model: personal admin account (yours), separation of `admin` (break-glass
+      only), service accounts as needed.
+- [ ] Groups: `sntb-admins`, `sntb-operators`, per-project groups.
+- [ ] HBAC: disable the default `allow_all` rule; explicit rules per host group
+      (e.g. `sntb-admins` → all hosts; operators → operations hosts only).
+- [ ] Sudo: centralized sudo rules in IPA (no local sudoers edits), e.g.
+      `sntb-admins` get `ALL` with authentication.
+- [ ] Password policy + optional OTP (FreeIPA has native 2FA).
+- [ ] Enroll a disposable test client (Linux VM or container) using
+      `docs/runbooks/client-enrollment.md`; log in as a directory user, verify
+      HBAC and sudo come from IPA, home dir auto-created.
+- [ ] Exit criteria: a client host with **no local user accounts in use** —
+      auth, access control, and sudo all from the DCs.
+
+## Phase 4 — Home lab deployment
+
+- [ ] Pick the lab distro (leaning k3s or RKE2 — same lineage as k3d, manifests
+      carry over; decision deferred, see ADR-0002).
+- [ ] Stable service IPs: MetalLB (or kube-vip) LoadBalancer pool — DCs need
+      fixed, well-known IPs for DNS delegation and client configs.
+- [ ] Storage: real persistent storage (Longhorn, or node-pinned local-path with
+      scheduled `ipa-backup` exports — decide by acceptable blast radius).
+- [ ] DNS delegation: on the external lab DNS, delegate `ipa.sntb.lab` NS records
+      to the two DC service IPs; add glue A records.
+- [ ] DHCP (external): point clients at the lab DNS (not the DCs); optionally set
+      the domain search list so short names resolve.
+- [ ] Migrate/rebuild the directory: greenfield means we re-run the phase-3 design
+      against the lab cluster (or `ipa-backup`/`ipa-restore` from local if worth it).
+- [ ] Enroll the real lab hosts one at a time; keep a local break-glass account
+      with a vaulted password on each host (standard practice — never lock
+      yourself out of the infrastructure that runs your auth).
+
+## Phase 5 — Operations hardening & future integrations
+
+- [ ] Backups: CronJob running `ipa-backup --data --online` on dc1, shipped off-PVC;
+      restore drill documented and rehearsed once.
+- [ ] Monitoring: `ipa-healthcheck` on a schedule; replication-lag and cert-expiry
+      alerts (certmonger auto-renews, but watch it).
+- [ ] Secrets management for GitOps: SOPS + age (repo currently expects the admin
+      secret created out-of-band, which is fine pre-GitOps).
+- [ ] TLS: decide whether lab services trust the IPA CA (distribute the CA cert)
+      or IPA gets certs from an external CA.
+- [ ] DNS/DHCP subsystem planning (external to FreeIPA — future SNTB subsystem:
+      likely BIND or Kea + this delegation model).
+- [ ] Optional: Keycloak federated to FreeIPA for web-app SSO (OIDC/SAML on top
+      of the directory).
+
+---
+
+## Known risks / eyes-open list
+
+1. **FreeIPA on Kubernetes is not an officially supported topology.** The
+   freeipa-container image targets Docker/Podman; on k8s we run it as a
+   systemd-in-container privileged pod. Mitigations: StatefulSets with pinned
+   hostnames (`IPA_SERVER_HOSTNAME`), all state on `/data` PVCs, disciplined
+   backups. If it ever becomes more fight than value, the fallback is FreeIPA
+   in two small VMs and everything *else* in k8s (ADR-0001).
+2. **Kerberos UDP through load balancers** is flaky; we force TCP on clients
+   (`udp_preference_limit = 1` in krb5.conf). Documented in the runbook.
+3. **Time sync**: containers can't run chronyd meaningfully (`--no-ntp`);
+   Kerberos tolerates ±5 min. Node clocks must be NTP-synced (lab hosts) —
+   Docker Desktop/OrbStack VMs sync from macOS.
+4. **No clean uninstall**: deleting a replica requires `ipa server-del` from the
+   surviving DC before destroying its volume, or topology metadata rots.
+5. **Self-hosting your own auth**: keep per-host break-glass local accounts and
+   an offline copy of the Directory Manager password.

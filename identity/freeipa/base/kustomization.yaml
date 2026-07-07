@@ -1,0 +1,14 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: identity
+
+resources:
+  - namespace.yaml
+  - services.yaml
+  - statefulset-dc1.yaml
+  - statefulset-dc2.yaml
+
+# Overlays must provide:
+#  - ConfigMap "freeipa-config" (IPA_DOMAIN, IPA_REALM) via configMapGenerator
+#  - Secret "freeipa-passwords" (key: password) created out-of-band — never in git

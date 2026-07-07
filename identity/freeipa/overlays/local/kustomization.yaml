@@ -1,0 +1,19 @@
+# Local overlay — k3d cluster "sntb-local" on the workstation.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../base
+
+configMapGenerator:
+  - name: freeipa-config
+    options:
+      disableNameSuffixHash: true   # base references the name literally
+    literals:
+      - IPA_DOMAIN=ipa.sntb.lab
+      - IPA_REALM=IPA.SNTB.LAB
+
+patches:
+  # Expose dc1 to the Mac through the k3d loadbalancer port mappings
+  # (see clusters/local/k3d-config.yaml: 4443->443, 4389->389, 4088->88, ...)
+  - path: patch-dc1-loadbalancer.yaml

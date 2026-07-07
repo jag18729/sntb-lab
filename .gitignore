@@ -1,0 +1,19 @@
+# Secrets — never commit real credentials
+*.key
+*.pem
+*.p12
+secrets/
+*.secret.yaml
+.env
+.env.*
+
+# Local kube/cluster state
+kubeconfig*
+*.kubeconfig
+
+# macOS
+.DS_Store
+
+# Editor
+.idea/
+.vscode/

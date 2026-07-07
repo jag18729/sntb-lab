@@ -1,0 +1,67 @@
+# SNTB — Space Network Test Bed
+
+Infrastructure monorepo for the Space Network Test Bed: a professional-grade home
+lab environment built subsystem by subsystem. The first subsystem is **identity**:
+two FreeIPA domain controllers running on Kubernetes, replacing per-host local
+accounts ("Linux-Auth") with centralized users, Kerberos SSO, HBAC, and sudo policy.
+
+## Repo map
+
+```
+sntb/
+├── docs/
+│   ├── MASTER_PLAN.md           # Phased roadmap — start here
+│   ├── architecture/
+│   │   └── identity.md          # FreeIPA topology, DNS, storage, security design
+│   ├── decisions/               # Architecture Decision Records (ADRs)
+│   └── runbooks/
+│       └── client-enrollment.md # Moving a host off local auth onto FreeIPA
+├── identity/
+│   └── freeipa/
+│       ├── base/                # Kustomize base: 2 DC StatefulSets + Services
+│       └── overlays/
+│           ├── local/           # Phase 1: k3d on the workstation
+│           └── homelab/         # Phase 4: k3s/RKE2 in the lab (placeholder)
+├── clusters/
+│   └── local/                   # k3d cluster config + CoreDNS customization
+├── scripts/
+│   └── bootstrap-local.sh       # One-shot local bring-up
+└── Makefile                     # make tools / up / deploy / status / down
+```
+
+## Quick start (local, phase 1)
+
+Requires a Docker engine (OrbStack or Docker Desktop) running on this Mac.
+
+```sh
+make tools     # brew-install k3d, kubectl, kustomize
+make up        # create the k3d cluster (sntb-local) + CoreDNS overrides
+make deploy    # generate admin secret, deploy dc1 + dc2
+make status    # watch the install (dc1 takes ~10 min, then dc2 joins)
+```
+
+Then see [docs/runbooks/client-enrollment.md](docs/runbooks/client-enrollment.md)
+to enroll a test client and log in with a FreeIPA identity.
+
+## Status
+
+| Phase | Scope | State |
+|-------|-------|-------|
+| 0 | Workstation tooling bootstrap | ready to run |
+| 1 | dc1 on local k3d | manifests ready |
+| 2 | dc2 replica + failover test | manifests ready |
+| 3 | Identity design (users/groups/HBAC/sudo) + client enrollment | runbook drafted |
+| 4 | Home lab deployment (k3s/RKE2, MetalLB, DNS delegation) | planned |
+| 5 | DNS/DHCP integration, backups, monitoring | planned |
+
+## Key design decisions
+
+Recorded as ADRs in [docs/decisions/](docs/decisions/). Highlights:
+
+- FreeIPA runs on Kubernetes as **one StatefulSet per DC** (identity-pinned pets,
+  not interchangeable replicas) — [ADR-0001](docs/decisions/0001-freeipa-on-kubernetes.md)
+- **k3d locally → k3s/RKE2 in the lab**, same Rancher lineage — [ADR-0002](docs/decisions/0002-k3d-local-k3s-homelab.md)
+- Image `quay.io/freeipa/freeipa-server:rocky-9` — multi-arch (arm64 native on
+  Apple Silicon, amd64 in the lab) — [ADR-0003](docs/decisions/0003-rocky9-image.md)
+- FreeIPA serves only a **delegated DNS subzone** (`ipa.sntb.lab`); parent DNS and
+  DHCP stay external — [ADR-0004](docs/decisions/0004-delegated-dns-subzone.md)
