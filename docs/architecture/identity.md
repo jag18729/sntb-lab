@@ -32,6 +32,7 @@ internals there), so a pod reschedule is a reboot, not a reinstall.
 | `privileged: true` | The image boots systemd, which manages cgroups; unprivileged systemd-in-k8s is possible but fragile across runtimes. Hardening to a minimal capability set is a phase-5 task. |
 | `IPA_SERVER_HOSTNAME` env | Pins the IPA identity (`dc1.ipa.sntb.lab`) independent of the pod's kube hostname. |
 | tmpfs at `/run`, `/tmp` | systemd requirement. |
+| 1Gi tmpfs at `/dev/shm` | k8s defaults pods to a 64Mi `/dev/shm`; 389-DS needs ~550Mi there for BDB region files or `dirsrv` fails to start (`bdb_no_diskspace`). |
 | `--no-ntp` | chronyd can't set the clock in a container; node time must be NTP-correct. |
 | `--setup-dns --auto-forwarders --no-dnssec-validation` | Each DC serves the delegated zone; forwards everything else to the cluster resolver. DNSSEC validation off because upstream is CoreDNS. |
 | Startup probe: TCP :389, up to ~30 min | First boot runs a full `ipa-server-install` / `ipa-replica-install`. Subsequent boots are minutes. |
