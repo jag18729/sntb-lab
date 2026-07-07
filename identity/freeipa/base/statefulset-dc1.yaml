@@ -61,13 +61,15 @@ spec:
             - {name: tmp,  mountPath: /tmp}
             # k8s defaults /dev/shm to 64Mi; 389-DS needs ~550Mi for BDB region files
             - {name: dshm, mountPath: /dev/shm}
+          # Probe 443, not 389: LDAP answers mid-install, httpd only near the
+          # end — a DC isn't "Ready" until the full stack is up.
           # First boot runs a full server install — allow up to 30 min.
           startupProbe:
-            tcpSocket: {port: 389}
+            tcpSocket: {port: 443}
             periodSeconds: 20
             failureThreshold: 90
           readinessProbe:
-            tcpSocket: {port: 389}
+            tcpSocket: {port: 443}
             periodSeconds: 15
           # No liveness probe on purpose: restarting a DC mid-operation does
           # more damage than a slow one; alerting belongs to ipa-healthcheck.

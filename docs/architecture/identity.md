@@ -35,8 +35,8 @@ internals there), so a pod reschedule is a reboot, not a reinstall.
 | 1Gi tmpfs at `/dev/shm` | k8s defaults pods to a 64Mi `/dev/shm`; 389-DS needs ~550Mi there for BDB region files or `dirsrv` fails to start (`bdb_no_diskspace`). |
 | `--no-ntp` | chronyd can't set the clock in a container; node time must be NTP-correct. |
 | `--setup-dns --auto-forwarders --no-dnssec-validation` | Each DC serves the delegated zone; forwards everything else to the cluster resolver. DNSSEC validation off because upstream is CoreDNS. |
-| Startup probe: TCP :389, up to ~30 min | First boot runs a full `ipa-server-install` / `ipa-replica-install`. Subsequent boots are minutes. |
-| dc2 init container | Blocks until dc1's LDAP answers, so replica install doesn't race first-master install. |
+| Startup/readiness probes: TCP :443, up to ~30 min | First boot runs a full `ipa-server-install` / `ipa-replica-install`. Probing 389 is wrong: LDAP answers minutes before the install finishes; httpd (443) is the late, honest signal. |
+| dc2 init container waits for dc1 :443+:88+:53 | Replica install must not start until the master is *fully* installed — gating on LDAP alone races it against a half-built master (learned the hard way on first deploy). |
 
 ## Networking
 

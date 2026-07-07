@@ -22,12 +22,21 @@ spec:
     spec:
       terminationGracePeriodSeconds: 120
       initContainers:
+        # LDAP (389) answers minutes before dc1's install finishes — gating on it
+        # races the replica install against a half-built master. HTTPS and DNS
+        # only start near the end of ipa-server-install.
         - name: wait-for-dc1
           image: busybox:1.36
           command:
             - sh
             - -c
-            - until nc -z -w 3 freeipa-dc1 389; do echo waiting for dc1 ldap...; sleep 10; done
+            - |
+              until nc -z -w 3 freeipa-dc1 443 && nc -z -w 3 freeipa-dc1 88 && nc -z -w 3 freeipa-dc1 53; do
+                echo "waiting for dc1 to finish installing (https+kerberos+dns)..."
+                sleep 10
+              done
+              echo "dc1 fully up — settling 30s before replica install"
+              sleep 30
       containers:
         - name: freeipa
           image: quay.io/freeipa/freeipa-server:rocky-9
@@ -68,12 +77,13 @@ spec:
             - {name: tmp,  mountPath: /tmp}
             # k8s defaults /dev/shm to 64Mi; 389-DS needs ~550Mi for BDB region files
             - {name: dshm, mountPath: /dev/shm}
+          # 443 not 389 — same reasoning as dc1
           startupProbe:
-            tcpSocket: {port: 389}
+            tcpSocket: {port: 443}
             periodSeconds: 20
             failureThreshold: 90
           readinessProbe:
-            tcpSocket: {port: 389}
+            tcpSocket: {port: 443}
             periodSeconds: 15
       volumes:
         - name: run
