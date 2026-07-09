@@ -1,5 +1,84 @@
 # Worklog
 
+## 2026-07-09 — GSSAPI bug root-caused and FIXED; dc1 installs clean
+
+### The root cause (Bug 4, "No valid Negotiate header")
+
+Two stacked k8s-specific breaks, both invisible under docker:
+
+1. **Server identity.** Apache derives its server name by reverse-resolving the
+   pod IP through /etc/hosts, where kubelet's managed line puts the pod FQDN
+   first. The image entrypoint fixes /etc/hosts on first boot only; kubelet
+   regenerates the file on every container start, and systemd resets the
+   hostname from kubelet's /etc/hostname (pod name). Docker sets both correctly
+   via `--hostname`.
+2. **PrivateTmp hides the gssproxy socket (the killer).** The image symlinks
+   `/var/lib/gssproxy -> /tmp/var/lib/gssproxy`; RHEL's httpd.service runs with
+   `PrivateTmp=yes`, so httpd workers get a private empty /tmp and the socket
+   doesn't exist in their mount namespace. strace on a worker during the failing
+   request: `connect(default.sock)=ENOENT` → fallback `open(/etc/krb5.keytab)=
+   EACCES` (apache can't read it) → `SPNEGO cannot find mechanisms to negotiate`
+   → 401 without `WWW-Authenticate: Negotiate` → ipa-client-install dies.
+   Under docker the container lacks CAP_SYS_ADMIN, systemd silently skips the
+   sandbox, and the bug never fires — our `privileged: true` is what armed it.
+
+**Fix:** startup `command:` wrapper in both StatefulSets — writes /etc/hostname,
+puts the IPA hostname first on kubelet's pod-IP /etc/hosts line, and drops
+`PrivateTmp=false` into /usr/lib/systemd/system/httpd.service.d/. Validated
+live before redeploying: authenticated `curl --negotiate` → HTTP 200 ping().
+
+### Debugging notes worth keeping
+
+- The 07-08 hairpin-NAT hypothesis was wrong; its `hostAliases: 127.0.0.1` fix
+  crashed installs harder (FreeIPA refuses loopback-resolving hostnames).
+  Reverted. Lesson: read the image entrypoint before patching around it.
+- **False-positive trap:** an unauthenticated curl showing the Negotiate header
+  proves nothing — mod_auth_gssapi only acquires creds when *processing* a
+  token. Test with a real ticket (`kinit -kt /etc/krb5.keytab host/...`).
+- Apache error_log timestamps are `[Thu Jul 09 ...]`, not ISO — grep accordingly.
+- gssproxy `debug_level = 3` shows whether httpd ever contacts it (it didn't).
+- The same acquire *worked* as a fresh apache-uid process — that narrowed it to
+  the httpd process context, and strace closed the case.
+
+### Other incidents this session
+
+- **Mac sleep corrupted the k3d cluster's state** (OrbStack VM wedged mid-install
+  on 07-08 night). After `orbctl stop/start`, kubectl's default context silently
+  switched to OrbStack's built-in k8s cluster — a whole debugging cycle ran on
+  the wrong cluster before the pod-CIDR mismatch (10.42.x vs 192.168.194.x) gave
+  it away. Makefile now pins `kubectl --context k3d-sntb-local`; accidental
+  deployment on the orbstack cluster removed. Run `caffeinate -dim` during installs.
+- `make redeploy` target added (STSs + PVCs + re-apply in one step).
+
+### Two more k8s bugs found and fixed during the dc2 replica install
+
+- **Kube PTR records leak the cluster name.** Replica promotion reverse-resolves
+  the master's IP; the PTR for a Service/pod IP answers with the cluster-internal
+  name, and CoreDNS `rewrite` can't touch PTR record *data* — install fails with
+  "host name does not match primary host name". Fix: each DC's wrapper maps the
+  *peer's* IPA name to its Service ClusterIP in /etc/hosts (files win both
+  directions, and the ClusterIP is stable across pod restarts).
+- **conncheck vs readiness.** `ipa-replica-conncheck` has the master dial back
+  into the still-installing replica — whose pod is NotReady, so its ClusterIP
+  Service has no endpoints and every port "fails". Fix:
+  `publishNotReadyAddresses: true` on both Services (the k8s switch for exactly
+  this stateful-bootstrap pattern).
+- Also: wrappers now export `IPA_SERVER_IP=<own Service ClusterIP>` so IPA
+  advertises the stable Service IP instead of the ephemeral pod IP (a stale
+  pod-IP A record for dc1 was already visible in warnings after its restart).
+
+### Status — Phase 1 COMPLETE, Phase 2 replication live
+
+- dc1: installed clean end-to-end (attempt #6). kinit-test passed (admin TGT +
+  `ipa server-find`). Pod-restart persistence test passed: back `1/1 Ready` in
+  <1 min from the /data PVC, no reinstall.
+- dc2: replica install succeeded (attempt #3) — CA + DNS roles.
+- Replication verified: `ipa topologysegment-find domain` shows
+  dc1↔dc2 (connectivity: both); user added on dc1 was readable on dc2 seconds
+  later and deleted from dc2.
+- Remaining for Phase 2 exit: the failover drill (scale dc1 to 0, kinit via
+  dc2, scale back, verify convergence).
+
 ## 2026-07-07 — First deploy: cluster up, DCs installed to 95%, one open bug
 
 ### Completed

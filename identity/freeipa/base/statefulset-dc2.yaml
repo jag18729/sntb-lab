@@ -40,6 +40,30 @@ spec:
       containers:
         - name: freeipa
           image: quay.io/freeipa/freeipa-server:rocky-9
+          # Same two k8s fixes as dc1 (identity + PrivateTmp) — see the comment there.
+          # ipa-replica-install runs ipa-client-install against dc2 itself at the end
+          # and hits the same GSSAPI failure without them.
+          command:
+            - /bin/bash
+            - -ec
+            - |
+              PODNAME=$(hostname)
+              echo "$IPA_SERVER_HOSTNAME" > /etc/hostname
+              if ! grep -q "$IPA_SERVER_HOSTNAME" /etc/hosts; then
+                cp /etc/hosts /tmp/hosts.orig
+                sed "s/$PODNAME/$IPA_SERVER_HOSTNAME $IPA_SERVER_HOSTNAME. &/" /tmp/hosts.orig > /etc/hosts
+              fi
+              mkdir -p /usr/lib/systemd/system/httpd.service.d
+              printf '[Service]\nPrivateTmp=false\n' > /usr/lib/systemd/system/httpd.service.d/no-private-tmp.conf
+              # dc1 via its stable Service ClusterIP — replica promotion reverse-
+              # resolves the master's IP, and kube PTR records leak the cluster
+              # name ("host name does not match primary host name" failure).
+              PEER_IP=$(getent hosts freeipa-dc1 | awk '{print $1}') || true
+              [ -n "$PEER_IP" ] && echo "$PEER_IP dc1.$IPA_DOMAIN" >> /etc/hosts
+              # Advertise the stable Service ClusterIP — see dc1.
+              export IPA_SERVER_IP=$(getent hosts freeipa-dc2 | awk '{print $1}') || true
+              exec /usr/local/sbin/init "$@"
+            - init-wrapper
           args:
             - ipa-replica-install
             - -U

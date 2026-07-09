@@ -25,6 +25,41 @@ spec:
       containers:
         - name: freeipa
           image: quay.io/freeipa/freeipa-server:rocky-9
+          # Two k8s-specific fixes the image can't do itself (see WORKLOG 2026-07-09):
+          #
+          # 1. Identity: Apache/GSSAPI derive the server name by reverse-resolving the
+          #    pod IP through /etc/hosts, where kubelet's line names the pod FQDN. The
+          #    entrypoint fixes /etc/hosts on first boot only; kubelet regenerates it on
+          #    every container start. Put the IPA hostname first on the pod-IP line and
+          #    set /etc/hostname so systemd keeps the right hostname.
+          #
+          # 2. PrivateTmp: the image symlinks /var/lib/gssproxy into /tmp, so httpd's
+          #    PrivateTmp sandbox hides the gssproxy socket from its workers → GSSAPI
+          #    acquire fails → "No valid Negotiate header" at the client-install stage.
+          #    Docker never hits this: without CAP_SYS_ADMIN systemd skips the sandbox;
+          #    our privileged pod is what lets PrivateTmp actually engage.
+          command:
+            - /bin/bash
+            - -ec
+            - |
+              PODNAME=$(hostname)
+              echo "$IPA_SERVER_HOSTNAME" > /etc/hostname
+              if ! grep -q "$IPA_SERVER_HOSTNAME" /etc/hosts; then
+                cp /etc/hosts /tmp/hosts.orig
+                sed "s/$PODNAME/$IPA_SERVER_HOSTNAME $IPA_SERVER_HOSTNAME. &/" /tmp/hosts.orig > /etc/hosts
+              fi
+              mkdir -p /usr/lib/systemd/system/httpd.service.d
+              printf '[Service]\nPrivateTmp=false\n' > /usr/lib/systemd/system/httpd.service.d/no-private-tmp.conf
+              # Peer DC via its stable Service ClusterIP: reverse lookups of the
+              # ClusterIP hit kube PTR records (cluster name) that the CoreDNS
+              # rewrite cannot fix; /etc/hosts wins for both directions.
+              PEER_IP=$(getent hosts freeipa-dc2 | awk '{print $1}') || true
+              [ -n "$PEER_IP" ] && echo "$PEER_IP dc2.$IPA_DOMAIN" >> /etc/hosts
+              # Advertise the stable Service ClusterIP (not the ephemeral pod IP)
+              # in IPA DNS — the entrypoint feeds this to the IP-update machinery.
+              export IPA_SERVER_IP=$(getent hosts freeipa-dc1 | awk '{print $1}') || true
+              exec /usr/local/sbin/init "$@"
+            - init-wrapper
           args:
             - ipa-server-install
             - -U

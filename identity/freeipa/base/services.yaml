@@ -8,6 +8,10 @@ metadata:
     app.kubernetes.io/name: freeipa
     app.kubernetes.io/instance: dc1
 spec:
+  # DC pods are NotReady during their own install, but ipa-replica-conncheck
+  # needs dc1→dc2 connections back to the installing replica. Without this,
+  # the Service has no endpoints until readiness and the conncheck fails.
+  publishNotReadyAddresses: true
   selector:
     app.kubernetes.io/name: freeipa
     app.kubernetes.io/instance: dc1
@@ -31,6 +35,8 @@ metadata:
     app.kubernetes.io/name: freeipa
     app.kubernetes.io/instance: dc2
 spec:
+  # Same as dc1 — see comment there.
+  publishNotReadyAddresses: true
   selector:
     app.kubernetes.io/name: freeipa
     app.kubernetes.io/instance: dc2
