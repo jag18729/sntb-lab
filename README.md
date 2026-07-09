@@ -48,14 +48,16 @@ to enroll a test client and log in with a FreeIPA identity.
 | Phase | Scope | State |
 |-------|-------|-------|
 | 0 | Workstation tooling bootstrap | **done** (OrbStack + k3d + kubectl + kustomize) |
-| 1 | dc1 on local k3d | **95%** — install reaches the final client-components step, then fails; see [docs/WORKLOG.md](docs/WORKLOG.md) |
-| 2 | dc2 replica + failover test | blocked on phase 1 (replica race already found & fixed) |
-| 3 | Identity design (users/groups/HBAC/sudo) + client enrollment | runbook drafted |
+| 1 | dc1 on local k3d | **done** — clean install, kinit + restart-persistence verified |
+| 2 | dc2 replica + failover test | **replication live** (topology + cross-DC reads verified); failover drill remaining |
+| 3 | Identity design (users/groups/HBAC/sudo) + client enrollment | next up — runbook drafted |
 | 4 | Home lab deployment (k3s/RKE2, MetalLB, DNS delegation) | planned |
 | 5 | DNS/DHCP integration, backups, monitoring | planned |
 
-**Resuming work?** Read [docs/WORKLOG.md](docs/WORKLOG.md) — current state, the
-open bug, and the exact recovery commands.
+**Resuming work?** Read [docs/WORKLOG.md](docs/WORKLOG.md) — session log, every
+bug's root cause, and what's next. Five k8s-specific bugs were found and fixed
+getting FreeIPA to install (GSSAPI/PrivateTmp, PTR leaks, conncheck vs readiness —
+all documented there).
 
 ## Key design decisions
 

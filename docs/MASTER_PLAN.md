@@ -24,32 +24,34 @@ workstation, then promoted to the home lab as part of the Space Network Test Bed
 
 This Mac is Apple Silicon (arm64) with no container tooling installed yet.
 
-- [ ] Install a Docker engine: **OrbStack** (recommended on Apple Silicon — lighter,
+- [x] Install a Docker engine: **OrbStack** (recommended on Apple Silicon — lighter,
       faster networking) or Docker Desktop. Give the VM ≥ 6 GB RAM: each FreeIPA DC
       wants ~2 GB, plus k3s overhead.
-- [ ] `make tools` — installs k3d, kubectl, kustomize via Homebrew.
-- [ ] Verified already: `quay.io/freeipa/freeipa-server:rocky-9` is multi-arch
+- [x] `make tools` — installs k3d, kubectl, kustomize via Homebrew.
+- [x] Verified already: `quay.io/freeipa/freeipa-server:rocky-9` is multi-arch
       (amd64 + arm64), so the DCs run natively — no Rosetta/QEMU emulation.
 
-## Phase 1 — First DC on local k3d
+## Phase 1 — First DC on local k3d ✅ (2026-07-09)
 
-- [ ] `make up` — creates the `sntb-local` k3d cluster from
+- [x] `make up` — creates the `sntb-local` k3d cluster from
       `clusters/local/k3d-config.yaml` and applies CoreDNS overrides so
       `dc1/dc2.ipa.sntb.lab` resolve inside the cluster.
-- [ ] `make deploy` — generates the admin password secret, applies the `local`
-      overlay. dc1 runs an unattended `ipa-server-install` (~10 min; watch with
-      `make logs-dc1`).
-- [ ] Validate: `make kinit-test`, log into the WebUI at `https://localhost:4443`
-      (accept the IPA CA cert or import it), `ipa server-find`.
-- [ ] Exit criteria: dc1 healthy across pod restarts (`kubectl delete pod
-      freeipa-dc1-0` → comes back configured from the `/data` PVC, no reinstall).
+- [x] `make deploy` — generates the admin password secret, applies the `local`
+      overlay. dc1 runs an unattended `ipa-server-install` (~13 min; watch with
+      `make logs-dc1`). Took 6 attempts and 5 k8s-specific bug fixes — see
+      WORKLOG 2026-07-09 for the root causes (GSSAPI/PrivateTmp being the big one).
+- [x] Validate: `make kinit-test` (admin TGT + `ipa server-find` ✓). WebUI at
+      `https://localhost:4443` not yet visited — check next session.
+- [x] Exit criteria: dc1 healthy across pod restarts (`kubectl delete pod
+      freeipa-dc1-0` → came back `1/1 Ready` in <1 min from the `/data` PVC,
+      no reinstall).
 
-## Phase 2 — Second DC + replication
+## Phase 2 — Second DC + replication (replication live; failover drill left)
 
-- [ ] dc2 waits for dc1 (init container), then runs `ipa-replica-install` with
+- [x] dc2 waits for dc1 (init container), then runs `ipa-replica-install` with
       CA and DNS roles — full topology, either DC can serve everything.
-- [ ] Validate replication: create a user via dc1, read it via dc2
-      (`ipa user-find --all` against each server).
+- [x] Validate replication: user created via dc1 was readable on dc2 seconds
+      later; `ipa topologysegment-find domain` shows dc1↔dc2, connectivity both.
 - [ ] Failover drill: scale dc1 to 0, confirm kinit + LDAP against dc2 still work,
       scale dc1 back, confirm replication convergence
       (`ipa topologysegment-find domain`).

@@ -79,6 +79,29 @@ live before redeploying: authenticated `curl --negotiate` → HTTP 200 ping().
 - Remaining for Phase 2 exit: the failover drill (scale dc1 to 0, kinit via
   dc2, scale back, verify convergence).
 
+### Next session — pick up here
+
+```sh
+make status                                  # both DCs should be 1/1 Running
+# 1. Failover drill (phase 2 exit):
+kubectl --context k3d-sntb-local -n identity scale sts freeipa-dc1 --replicas=0
+kubectl --context k3d-sntb-local -n identity exec freeipa-dc2-0 -- \
+  bash -c 'echo "$PASSWORD" | kinit admin && ipa user-find --sizelimit 3'
+kubectl --context k3d-sntb-local -n identity scale sts freeipa-dc1 --replicas=1
+# wait for dc1 Ready, then verify convergence:
+#   ipa topologysegment-find domain  (on either DC)
+# 2. Visit the WebUI: https://localhost:4443 (accept the IPA CA cert)
+# 3. Then phase 3 (see MASTER_PLAN): personal admin account, groups,
+#    disable allow_all HBAC, sudo rules, enroll a test client
+#    (docs/runbooks/client-enrollment.md)
+```
+
+Known open items (not blockers):
+- WebUI at https://localhost:4443 never visited — sanity-check the LB port map.
+- Both DCs' IPA DNS A records now hold Service ClusterIPs via IPA_SERVER_IP;
+  confirm after the failover drill that records survived dc1's scale-down.
+- `caffeinate -dim` during any long install — Mac sleep corrupts k3s state.
+
 ## 2026-07-07 — First deploy: cluster up, DCs installed to 95%, one open bug
 
 ### Completed
