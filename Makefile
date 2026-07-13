@@ -62,3 +62,35 @@ down:
 ## destroy the cluster AND all FreeIPA data
 nuke:
 	k3d cluster delete $(CLUSTER)
+
+# ---- rke2-local staging tier (OrbStack VM; see clusters/rke2-local/README.md) ----
+KUBECTL_RKE2 := kubectl --context rke2-local
+OVERLAY_RKE2 := identity/freeipa/overlays/rke2-local
+
+.PHONY: rke2-deploy rke2-redeploy rke2-status rke2-logs-dc1 rke2-logs-dc2 rke2-kinit-test
+
+rke2-deploy:
+	$(KUBECTL_RKE2) get ns $(NAMESPACE) >/dev/null 2>&1 || $(KUBECTL_RKE2) create ns $(NAMESPACE)
+	@$(KUBECTL_RKE2) -n $(NAMESPACE) get secret $(SECRET_NAME) >/dev/null 2>&1 || { \
+		PW=$$(openssl rand -base64 18); \
+		$(KUBECTL_RKE2) -n $(NAMESPACE) create secret generic $(SECRET_NAME) --from-literal=password="$$PW"; \
+		echo ">> Generated admin/DM password"; }
+	kustomize build $(OVERLAY_RKE2) | $(KUBECTL_RKE2) apply -f -
+
+rke2-redeploy:
+	$(KUBECTL_RKE2) -n $(NAMESPACE) delete sts freeipa-dc1 freeipa-dc2 --ignore-not-found
+	$(KUBECTL_RKE2) -n $(NAMESPACE) delete pvc data-freeipa-dc1-0 data-freeipa-dc2-0 --ignore-not-found
+	kustomize build $(OVERLAY_RKE2) | $(KUBECTL_RKE2) apply -f -
+
+rke2-status:
+	$(KUBECTL_RKE2) -n $(NAMESPACE) get pods,pvc,svc -o wide
+
+rke2-logs-dc1:
+	$(KUBECTL_RKE2) -n $(NAMESPACE) logs -f freeipa-dc1-0
+
+rke2-logs-dc2:
+	$(KUBECTL_RKE2) -n $(NAMESPACE) logs -f freeipa-dc2-0
+
+rke2-kinit-test:
+	$(KUBECTL_RKE2) -n $(NAMESPACE) exec -it freeipa-dc1-0 -- \
+		/bin/bash -c 'echo "$$PASSWORD" | kinit admin && klist && ipa server-find'

@@ -1,0 +1,49 @@
+# RKE2 manages CoreDNS via the rke2-coredns Helm chart — the k3s-style
+# "coredns-custom" ConfigMap import does NOT exist here. Custom rewrite rules
+# go through HelmChartConfig values instead, and overriding `servers` replaces
+# the whole block, so the default plugins must be reproduced below.
+#
+# Same bootstrap purpose as clusters/local/coredns-custom.yaml: resolve the DC
+# FQDNs before IPA DNS exists (dc2 finding dc1 during ipa-replica-install).
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: rke2-coredns
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    servers:
+      - zones:
+          - zone: .
+        port: 53
+        plugins:
+          - name: errors
+          - name: health
+            configBlock: |-
+              lameduck 5s
+          - name: ready
+          - name: rewrite
+            parameters: stop
+            configBlock: |-
+              name exact dc1.ipa.sntb.lab freeipa-dc1.identity.svc.cluster.local
+              answer auto
+          - name: rewrite
+            parameters: stop
+            configBlock: |-
+              name exact dc2.ipa.sntb.lab freeipa-dc2.identity.svc.cluster.local
+              answer auto
+          - name: kubernetes
+            parameters: cluster.local in-addr.arpa ip6.arpa
+            configBlock: |-
+              pods insecure
+              fallthrough in-addr.arpa ip6.arpa
+              ttl 30
+          - name: prometheus
+            parameters: 0.0.0.0:9153
+          - name: forward
+            parameters: . /etc/resolv.conf
+          - name: cache
+            parameters: "30"
+          - name: loop
+          - name: reload
+          - name: loadbalance

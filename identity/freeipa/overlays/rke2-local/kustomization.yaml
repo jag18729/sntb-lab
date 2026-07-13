@@ -1,0 +1,44 @@
+# rke2-local overlay — RKE2 staging VM on the workstation (clusters/rke2-local/).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Same rule as the local overlay: overlay-generated resources don't inherit
+# the base's namespace transform.
+namespace: identity
+
+resources:
+  - ../../base
+
+configMapGenerator:
+  - name: freeipa-config
+    options:
+      disableNameSuffixHash: true   # base references the name literally
+    literals:
+      - IPA_DOMAIN=ipa.sntb.lab
+      - IPA_REALM=IPA.SNTB.LAB
+
+patches:
+  # Both DCs get MetalLB LoadBalancer IPs — the phase-4 pattern (fixed,
+  # well-known per-DC addresses for DNS delegation and client configs).
+  - target:
+      kind: Service
+      name: freeipa-dc1
+    patch: |-
+      - op: add
+        path: /spec/type
+        value: LoadBalancer
+      - op: add
+        path: /metadata/annotations
+        value:
+          metallb.universe.tf/loadBalancerIPs: 192.168.60.200
+  - target:
+      kind: Service
+      name: freeipa-dc2
+    patch: |-
+      - op: add
+        path: /spec/type
+        value: LoadBalancer
+      - op: add
+        path: /metadata/annotations
+        value:
+          metallb.universe.tf/loadBalancerIPs: 192.168.60.201
