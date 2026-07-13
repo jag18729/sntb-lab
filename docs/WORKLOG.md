@@ -1,5 +1,65 @@
 # Worklog
 
+## 2026-07-13 — RKE2 staging tier live: full topology, fixes proven distro-portable
+
+### What was built (commit 3c04d77 + this one)
+
+- ADR-0002 resolved: **RKE2** chosen. Tiers: k3d (dev) → RKE2 OrbStack VM
+  (staging, `rke2-local` context) → RKE2 home lab (prod, phase 4).
+- `clusters/rke2-local/`: bring-up runbook, MetalLB pool + L2 advert, CoreDNS
+  rewrites as HelmChartConfig. `identity/freeipa/overlays/rke2-local/` with
+  pinned per-DC LoadBalancer IPs (192.168.60.200/.201). `make rke2-*` targets.
+- RKE2 makes explicit everything k3s bundles: MetalLB (no klipper-lb),
+  local-path-provisioner (no default StorageClass), HelmChartConfig for
+  CoreDNS (no coredns-custom import), PSA labels now load-bearing.
+
+### Results
+
+- **dc1 installed clean on the FIRST attempt** — all five k8s fixes from the
+  07-09 session (wrapper identity + PrivateTmp, peer /etc/hosts mapping,
+  publishNotReadyAddresses, IPA_SERVER_IP) are distro-portable, not k3d quirks.
+- MetalLB verified end-to-end: WebUI reachable from the Mac at the LB IP.
+- dc2 replica: **succeeded on attempt 3** after a capacity saga (below).
+- Replication verified on RKE2: topology segment dc1↔dc2 (connectivity both),
+  user round-trip dc1→dc2, cleanup replicated.
+
+### The capacity saga (dc2 attempts 1–2 failed; root cause: VM starvation)
+
+Symptoms: dc2's client-enrollment failed with "LDAP server is not responding"
+(attempt 1) and `ipa-join: Couldn't resolve host name` (attempt 2); cluster
+CoreDNS crashlooping (18 restarts) alongside autoscaler/metrics/ingress — all
+timing out kubelet HTTP probes while raw TCP worked. VM load average 27–38 on
+8 CPUs, <900MB available. The full RKE2 control plane + TWO FreeIPA DCs do not
+fit in an 8GB VM.
+
+Fixes (freed ~5GB):
+1. `orbctl config set k8s.enable false` — OrbStack's built-in k8s (unused, and
+   the culprit of the 07-09 wrong-context incident) was still burning a full
+   control plane.
+2. k3d cluster stopped while working on the RKE2 tier (`k3d cluster start
+   sntb-local` to resume the dev tier).
+3. RKE2 extras disabled in `/etc/rancher/rke2/config.yaml`:
+   `disable: [rke2-ingress-nginx, rke2-metrics-server]`.
+
+After: load ~2, 4.9GB available, attempt 3 sailed through.
+
+**Phase-4 sizing rule derived:** RKE2 control plane (~2.5GB with extras
+trimmed) + ~2.5GB per FreeIPA DC + real headroom. An 8GB node runs ONE DC
+comfortably, not two. Spread DCs across nodes in the lab (which is the right
+topology anyway).
+
+### Other notes
+
+- Rocky 9 + RKE2 requires the NetworkManager CNI-interface exclusion
+  (`/etc/NetworkManager/conf.d/rke2-canal.conf`) — pod→API "no route to host"
+  on first boot without it.
+- MetalLB pinned-IP annotation is `metallb.universe.tf/loadBalancerIPs`
+  (`metallb.io/` is silently ignored).
+- Stale-replica cleanup before every replica re-run: `ipa server-del
+  dc2.ipa.sntb.lab --force` on dc1, else topology metadata blocks the re-join.
+- k3d cluster is STOPPED (not deleted) — its FreeIPA pair is intact on PVCs.
+- Still pending from phase 2: the failover drill (either cluster).
+
 ## 2026-07-09 — GSSAPI bug root-caused and FIXED; dc1 installs clean
 
 ### The root cause (Bug 4, "No valid Negotiate header")

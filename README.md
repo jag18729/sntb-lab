@@ -20,10 +20,12 @@ sntb/
 │   └── freeipa/
 │       ├── base/                # Kustomize base: 2 DC StatefulSets + Services
 │       └── overlays/
-│           ├── local/           # Phase 1: k3d on the workstation
-│           └── homelab/         # Phase 4: k3s/RKE2 in the lab (placeholder)
+│           ├── local/           # dev: k3d on the workstation
+│           ├── rke2-local/      # staging: RKE2 in an OrbStack VM (MetalLB IPs)
+│           └── homelab/         # Phase 4: RKE2 in the lab (placeholder)
 ├── clusters/
-│   └── local/                   # k3d cluster config + CoreDNS customization
+│   ├── local/                   # k3d cluster config + CoreDNS customization
+│   └── rke2-local/              # RKE2 VM runbook, MetalLB pool, CoreDNS HelmChartConfig
 ├── scripts/
 │   └── bootstrap-local.sh       # One-shot local bring-up
 └── Makefile                     # make tools / up / deploy / status / down
@@ -50,8 +52,9 @@ to enroll a test client and log in with a FreeIPA identity.
 | 0 | Workstation tooling bootstrap | **done** (OrbStack + k3d + kubectl + kustomize) |
 | 1 | dc1 on local k3d | **done** — clean install, kinit + restart-persistence verified |
 | 2 | dc2 replica + failover test | **replication live** (topology + cross-DC reads verified); failover drill remaining |
+| — | RKE2 staging tier (`rke2-local`, ADR-0002) | **live** — full topology on RKE2 in an OrbStack VM; MetalLB, PSA, explicit storage |
 | 3 | Identity design (users/groups/HBAC/sudo) + client enrollment | next up — runbook drafted |
-| 4 | Home lab deployment (k3s/RKE2, MetalLB, DNS delegation) | planned |
+| 4 | Home lab deployment (RKE2, MetalLB, DNS delegation) | planned — distro decided, sizing rule in WORKLOG |
 | 5 | DNS/DHCP integration, backups, monitoring | planned |
 
 **Resuming work?** Read [docs/WORKLOG.md](docs/WORKLOG.md) — session log, every
