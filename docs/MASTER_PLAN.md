@@ -82,23 +82,35 @@ Design the directory the way production would (done 2026-07-13 on the RKE2 tier)
       directory users on client1; the local VM account remains only as the
       break-glass the runbook mandates anyway.
 
-## Phase 4 — Home lab deployment
+## Phase 4 — Home lab deployment (decisions locked 2026-07-13)
 
-- [ ] Pick the lab distro (leaning k3s or RKE2 — same lineage as k3d, manifests
-      carry over; decision deferred, see ADR-0002).
-- [ ] Stable service IPs: MetalLB (or kube-vip) LoadBalancer pool — DCs need
-      fixed, well-known IPs for DNS delegation and client configs.
-- [ ] Storage: real persistent storage (Longhorn, or node-pinned local-path with
-      scheduled `ipa-backup` exports — decide by acceptable blast radius).
-- [ ] DNS delegation: on the external lab DNS, delegate `ipa.sntb.lab` NS records
-      to the two DC service IPs; add glue A records.
-- [ ] DHCP (external): point clients at the lab DNS (not the DCs); optionally set
-      the domain search list so short names resolve.
-- [ ] Migrate/rebuild the directory: greenfield means we re-run the phase-3 design
-      against the lab cluster (or `ipa-backup`/`ipa-restore` from local if worth it).
-- [ ] Enroll the real lab hosts one at a time; keep a local break-glass account
-      with a vaulted password on each host (standard practice — never lock
-      yourself out of the infrastructure that runs your auth).
+**Target:** both DCs at the Site-A site on consolidated Raspberry Pi hardware
+(arm64 — the multi-arch image choice in ADR-0003 was for this). Domain stays
+`sntb.lab` / realm `IPA.SNTB.LAB` — FINAL (owner decision, twice confirmed;
+internal-only lab naming, site-b.us stays a Cloudflare-only public concern).
+
+- [x] Lab distro: **RKE2** (ADR-0002 resolved; staging tier proved the manifests).
+- [ ] Hardware consolidation plan (FIRST TASK): inventory pi0/pi1 models+RAM;
+      decide how Pi 2 (Pi 5 16GB, NVMe, currently K3s + services) hosts or
+      shares identity duty. Sizing rule: RKE2 ~2.5GB + ~2.5GB per DC —
+      the 16GB unit can host RKE2 + one DC comfortably; second DC needs a
+      second ≥8GB node. NVMe per identity node (SD cards are an etcd/389-DS
+      corruption hazard); ~$70/node for HAT+SSD where missing.
+- [ ] Stable service IPs: MetalLB pool carved from the Site-A LAN (UDM-managed;
+      confirm subnet/VLAN — observability lives at 192.168.20.x).
+- [ ] DNS: **AdGuard conditional forwarding** for `ipa.sntb.lab` → the two DC
+      MetalLB IPs (upstream-per-domain, the delegation substitute — ADR-0004's
+      split still holds: parent DNS external to IPA). UDM keeps DHCP; set
+      domain search list so short names resolve.
+- [ ] Storage: node-pinned local-path + scheduled `ipa-backup` exports
+      (Longhorn deferred — two-node cluster, blast radius accepted; the
+      restore drill is a phase-5 requirement anyway).
+- [ ] Directory: greenfield on the lab cluster; re-run the phase-3 design
+      (users/groups/HBAC/sudo are a 10-minute script now).
+- [ ] Enroll the real lab hosts one at a time (pi0/pi1/pi3 as clients); keep a
+      local break-glass account with a vaulted password on each host.
+- [ ] Later (phase 4.5, optional): third DC at the Site-B site over the
+      Tailscale/PA-220 mesh — true multi-site replication.
 
 ## Phase 5 — Operations hardening & future integrations
 
