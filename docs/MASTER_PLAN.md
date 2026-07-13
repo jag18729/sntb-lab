@@ -52,10 +52,14 @@ This Mac is Apple Silicon (arm64) with no container tooling installed yet.
       CA and DNS roles — full topology, either DC can serve everything.
 - [x] Validate replication: user created via dc1 was readable on dc2 seconds
       later; `ipa topologysegment-find domain` shows dc1↔dc2, connectivity both.
-- [ ] Failover drill: scale dc1 to 0, confirm kinit + LDAP against dc2 still work,
+- [x] Failover drill: scale dc1 to 0, confirm kinit + LDAP against dc2 still work,
       scale dc1 back, confirm replication convergence
-      (`ipa topologysegment-find domain`).
-- [ ] Exit criteria: documented failover behavior; both DCs survive restarts.
+      (`ipa topologysegment-find domain`). Done 2026-07-13 on the RKE2 tier —
+      surfaced the **DNA ID-range gap** (fresh replicas can't allocate new UIDs
+      until they claim a range chunk; see WORKLOG). Rule: force the chunk claim
+      right after every replica install.
+- [x] Exit criteria: documented failover behavior; both DCs survive restarts.
+      **Phase 2 complete (2026-07-13).**
 
 ## Phase 3 — Identity design + client enrollment (the "get off Linux-Auth" part)
 

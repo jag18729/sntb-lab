@@ -1,5 +1,50 @@
 # Worklog
 
+## 2026-07-13 (later) — Failover drill PASSED on RKE2: Phase 2 exit criteria met
+
+Drill: scale dc1→0, operate via dc2, scale back, verify convergence. Results:
+
+| Check | Result |
+|---|---|
+| kinit via dc2 (dc1 down) | OK |
+| LDAP reads via dc2 | OK |
+| CA role on dc2 | enabled |
+| Non-allocating writes via dc2 | OK |
+| **user-add via dc2** | **FAILED — DNA range gap (finding)** |
+| Convergence dc2→dc1 after failback | OK (marker attribute replicated) |
+| dc1 restart persistence | OK |
+| dc2 restart persistence | OK (boots from PVC, no reinstall) |
+
+### Finding: DNA ID-range gap on fresh replicas
+
+`ipa user-add` via dc2 with dc1 down failed:
+`Operations error: Allocation of a new value for range cn=posix ids... failed`.
+
+FreeIPA's Distributed Numeric Assignment plugin hands each master a chunk of
+the UID/GID range **lazily, on first allocation**. dc2 had never created a
+user, owned no range, and couldn't claim one with dc1 (the range holder)
+unreachable. A replica is NOT fully write-capable during a failover until it
+has claimed a DNA chunk.
+
+**Fix applied:** created (and removed) a user via dc2 with both DCs up —
+forces the range split. Verified with `ipa-replica-manage dnarange-show`:
+
+```
+dc1.ipa.sntb.lab: 1408400004-1408500499
+dc2.ipa.sntb.lab: 1408500501-1408599999
+```
+
+**Runbook rule:** after every `ipa-replica-install`, immediately create a
+throwaway user via the NEW replica to force its DNA chunk claim. Add to the
+phase-4 deployment checklist.
+
+### Testing note
+
+First dc2 restart-verification raced itself: `kubectl delete pod --wait=false`
+followed by a readiness poll matched the OLD terminating pod and exec'd into a
+dying container ("Cannot contact any KDC" — a false alarm). Wait for the new
+pod (or use `--wait`) before verifying.
+
 ## 2026-07-13 — RKE2 staging tier live: full topology, fixes proven distro-portable
 
 ### What was built (commit 3c04d77 + this one)
