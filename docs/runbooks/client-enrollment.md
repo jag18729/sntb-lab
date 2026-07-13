@@ -14,10 +14,18 @@ hosts (phase 4).
 
 ## Enroll
 
+Preferred: **pre-register the host with a one-time password** (no admin
+credentials ever touch the client):
+
 ```sh
-# RHEL-family
-sudo dnf install -y ipa-client
-# Debian-family: sudo apt install -y freeipa-client
+# On a DC / enrolled admin host:
+ipa host-add client1.ipa.sntb.lab --random --force   # note the printed OTP
+```
+
+```sh
+# On the client — RHEL-family. Install sshd FIRST (see note below):
+sudo dnf install -y ipa-client openssh-server
+# Debian-family: sudo apt install -y freeipa-client openssh-server
 
 sudo ipa-client-install \
   --domain=ipa.sntb.lab \
@@ -25,7 +33,7 @@ sudo ipa-client-install \
   --server=dc1.ipa.sntb.lab --server=dc2.ipa.sntb.lab \
   --fixed-primary \
   --mkhomedir \
-  --principal=admin
+  --password='<the-OTP>' --unattended
 ```
 
 Notes:
@@ -35,6 +43,17 @@ Notes:
   drop both and let autodiscovery do it.
 - Force Kerberos over TCP (LB-friendly): in `/etc/krb5.conf` `[libdefaults]`
   add `udp_preference_limit = 1`.
+- **Install openssh-server BEFORE enrolling** (learned 2026-07-13): the
+  installer only configures components it finds. sshd installed afterward
+  lacks `GSSAPIAuthentication yes` → SSO ssh fails with a bare
+  "Permission denied". Fix after the fact:
+  `printf 'GSSAPIAuthentication yes\n' > /etc/ssh/sshd_config.d/04-ipa.conf && systemctl restart sshd`
+- **Local-user name collisions** (learned 2026-07-13): if a local account has
+  the same name as the directory user (files wins in nsswitch), SSSD's
+  principal→user mapping can fail GSSAPI ssh authorization even though the
+  token validates. During migration, expect weirdness on collided names until
+  the cut-over step locks the local account. Test with a clean directory-only
+  user first.
 
 ## Verify
 

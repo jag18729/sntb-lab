@@ -1,5 +1,44 @@
 # Worklog
 
+## 2026-07-13 (evening) — Phase 3: identity design + client enrollment DONE
+
+The "get off Linux-Auth" phase, on the RKE2 tier. All in the directory now:
+
+- **Users:** `labadmin` + `labuser` (personal admins, members of `admins` and
+  `sntb-admins`); `labops` (in `sntb-operators`); `admin` demoted to
+  break-glass — HBAC-verified it cannot ssh anywhere.
+- **HBAC:** `allow_all` disabled. `sntb-admins-all` (all hosts/services);
+  `sntb-operators-ops` (sshd on `operations-hosts` hostgroup only).
+- **Sudo:** `sntb-admins-sudo-all` (ALL, with authentication), served by SSSD.
+- **Client:** `client1.ipa.sntb.lab` (Rocky 9 OrbStack VM) enrolled via the
+  host-pre-registration OTP flow (no admin creds on the client).
+
+### The demo that matters
+
+`labuser` exists ONLY in the directory (uid 1408400007 from the IPA range):
+kinit (forced first-password change) → **ssh with the Kerberos ticket, zero
+passwords** → `/home/labuser` auto-created by oddjob → `sudo whoami` → root
+via the IPA rule. Meanwhile `labops`, holding a perfectly VALID ticket, is
+refused by sshd: `pam_sss(sshd:account): Access denied` — central HBAC
+separating authentication from authorization.
+
+### Findings for the runbook (both added there)
+
+1. **Install openssh-server BEFORE `ipa-client-install`** — the installer
+   skips components it can't find; a later sshd lacks GSSAPIAuthentication
+   and SSO fails with an unhelpful "Permission denied".
+2. **Local/directory username collisions break GSSAPI ssh authorization** —
+   the VM's pre-existing local `labadmin` shadowed the IPA `labadmin` (files wins
+   in nsswitch) and SSSD's principal→user mapping refused the login even
+   though the token validated. Migration reality; the cut-over step (lock
+   the local user) resolves it. Verified clean with the collision-free user.
+3. IPA sudo takes over immediately on enrollment — the previously
+   passwordless local sudo started demanding a password the moment SSSD's
+   sudo provider went live. Expected, but startling if you forget.
+
+Phase 3 essentially complete (password policy/OTP deferred). Next: phase 4
+planning or k3d-tier parity.
+
 ## 2026-07-13 (later) — Failover drill PASSED on RKE2: Phase 2 exit criteria met
 
 Drill: scale dc1→0, operate via dc2, scale back, verify convergence. Results:

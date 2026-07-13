@@ -63,21 +63,24 @@ This Mac is Apple Silicon (arm64) with no container tooling installed yet.
 
 ## Phase 3 — Identity design + client enrollment (the "get off Linux-Auth" part)
 
-Design the directory the way production would:
+Design the directory the way production would (done 2026-07-13 on the RKE2 tier):
 
-- [ ] User model: personal admin account (yours), separation of `admin` (break-glass
-      only), service accounts as needed.
-- [ ] Groups: `sntb-admins`, `sntb-operators`, per-project groups.
-- [ ] HBAC: disable the default `allow_all` rule; explicit rules per host group
-      (e.g. `sntb-admins` → all hosts; operators → operations hosts only).
-- [ ] Sudo: centralized sudo rules in IPA (no local sudoers edits), e.g.
-      `sntb-admins` get `ALL` with authentication.
-- [ ] Password policy + optional OTP (FreeIPA has native 2FA).
-- [ ] Enroll a disposable test client (Linux VM or container) using
-      `docs/runbooks/client-enrollment.md`; log in as a directory user, verify
-      HBAC and sudo come from IPA, home dir auto-created.
-- [ ] Exit criteria: a client host with **no local user accounts in use** —
-      auth, access control, and sudo all from the DCs.
+- [x] User model: personal admin accounts (`labadmin`, `labuser`), separation of
+      `admin` (break-glass only — verified DENIED for ssh by HBAC).
+- [x] Groups: `sntb-admins`, `sntb-operators`; hostgroup `operations-hosts`.
+- [x] HBAC: `allow_all` DISABLED; `sntb-admins-all` (any service, any host),
+      `sntb-operators-ops` (sshd on operations-hosts only). Verified both ways:
+      hbactest + live PAM denial (`pam_sss(sshd:account): Access denied`) for an
+      operator on a non-ops host holding a VALID Kerberos ticket.
+- [x] Sudo: `sntb-admins-sudo-all` (ALL commands, all hosts, with authentication)
+      — verified served from the directory on the enrolled client.
+- [ ] Password policy + optional OTP (FreeIPA has native 2FA) — deferred.
+- [x] Enrolled test client (`client1.ipa.sntb.lab`, Rocky 9 OrbStack VM) via the
+      OTP pre-registration flow; pure directory user `labuser`: SSO ssh with a
+      Kerberos ticket (no password), homedir auto-created, sudo→root from IPA.
+- [x] Exit criteria: auth, access control, and sudo all come from the DCs for
+      directory users on client1; the local VM account remains only as the
+      break-glass the runbook mandates anyway.
 
 ## Phase 4 — Home lab deployment
 
