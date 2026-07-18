@@ -1,4 +1,4 @@
-# Homelab overlay — phase 4: pi2 (sentinel-node), the EXISTING K3s cluster.
+# Homelab overlay: phase 4, pi2 (sentinel-node), the existing K3s cluster.
 #
 # Deviations from the phase-4 plan as locked on 2026-07-13 (see ADR-0005):
 #  - K3s, not RKE2: pi2 already runs production workloads on K3s v1.34; the
@@ -34,7 +34,7 @@ configMapGenerator:
 patches:
   # dc1 gets the fixed identity IP on the matrix LAN. This address goes into
   # AdGuard's conditional forwarding rule ([/ipa.sntb.lab/]192.168.50.60) and
-  # every client's krb5/ldap config — treat it as permanent.
+  # every client's krb5/ldap config. Treat it as permanent.
   - target:
       kind: Service
       name: freeipa-dc1
@@ -48,7 +48,7 @@ patches:
           metallb.universe.tf/loadBalancerIPs: 192.168.50.60
   # LAN clients resolve dc1.ipa.sntb.lab through AdGuard -> IPA DNS, so the
   # advertised A record must be the LoadBalancer IP, not the ClusterIP.
-  # (Pods still get the ClusterIP via the CoreDNS rewrite — both paths hold.)
+  # (Pods still get the ClusterIP via the CoreDNS rewrite, both paths hold.)
   - target:
       kind: StatefulSet
       name: freeipa-dc1

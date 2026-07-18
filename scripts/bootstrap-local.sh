@@ -13,12 +13,12 @@ if [[ ${#missing[@]} -gt 0 ]]; then
   echo "  docker engine: brew install --cask orbstack   (or Docker Desktop)"
   exit 1
 fi
-docker info >/dev/null 2>&1 || { echo "Docker engine not running — start OrbStack/Docker Desktop."; exit 1; }
+docker info >/dev/null 2>&1 || { echo "Docker engine not running. Start OrbStack/Docker Desktop."; exit 1; }
 
 if ! k3d cluster list | grep -q '^sntb-local'; then
   make up
 else
-  echo "Cluster sntb-local already exists — skipping create."
+  echo "Cluster sntb-local already exists. Skipping create."
 fi
 
 make deploy

@@ -9,4 +9,4 @@ resources:
   - statefulset.yaml
 
 # Overlays must provide:
-#  - Secret "artemis-admin" (keys: user, password) created out-of-band — never in git
+#  - Secret "artemis-admin" (keys: user, password) created out-of-band, never in git

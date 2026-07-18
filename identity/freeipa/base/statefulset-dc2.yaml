@@ -1,4 +1,4 @@
-# dc2 — replica with CA and DNS roles. Waits for dc1's LDAP before running
+# dc2: replica with CA and DNS roles. Waits for dc1's LDAP before running
 # ipa-replica-install (enrolls as admin using the shared PASSWORD secret).
 apiVersion: apps/v1
 kind: StatefulSet
@@ -22,7 +22,7 @@ spec:
     spec:
       terminationGracePeriodSeconds: 120
       initContainers:
-        # LDAP (389) answers minutes before dc1's install finishes — gating on it
+        # LDAP (389) answers minutes before dc1's install finishes. Gating on it
         # races the replica install against a half-built master. HTTPS and DNS
         # only start near the end of ipa-server-install.
         - name: wait-for-dc1
@@ -35,12 +35,12 @@ spec:
                 echo "waiting for dc1 to finish installing (https+kerberos+dns)..."
                 sleep 10
               done
-              echo "dc1 fully up — settling 30s before replica install"
+              echo "dc1 fully up, settling 30s before replica install"
               sleep 30
       containers:
         - name: freeipa
           image: quay.io/freeipa/freeipa-server:rocky-9
-          # Same two k8s fixes as dc1 (identity + PrivateTmp) — see the comment there.
+          # Same two k8s fixes as dc1 (identity + PrivateTmp). See the comment there.
           # ipa-replica-install runs ipa-client-install against dc2 itself at the end
           # and hits the same GSSAPI failure without them.
           command:
@@ -60,12 +60,12 @@ spec:
               if [ "$(getconf PAGESIZE)" != "4096" ]; then
                 rm -f /usr/lib64/dirsrv/lib/libjemalloc.so.2
               fi
-              # dc1 via its stable Service ClusterIP — replica promotion reverse-
+              # dc1 via its stable Service ClusterIP. Replica promotion reverse-
               # resolves the master's IP, and kube PTR records leak the cluster
               # name ("host name does not match primary host name" failure).
               PEER_IP=$(getent hosts freeipa-dc1 | awk '{print $1}') || true
               [ -n "$PEER_IP" ] && echo "$PEER_IP dc1.$IPA_DOMAIN" >> /etc/hosts
-              # Advertise a stable IP — see dc1 (overlay-overridable for LB IPs).
+              # Advertise a stable IP, see dc1 (overlay-overridable for LB IPs).
               export IPA_SERVER_IP="${IPA_SERVER_IP_OVERRIDE:-$(getent hosts freeipa-dc2 | awk '{print $1}')}" || true
               exec /usr/local/sbin/init "$@"
             - init-wrapper
@@ -106,7 +106,7 @@ spec:
             - {name: tmp,  mountPath: /tmp}
             # k8s defaults /dev/shm to 64Mi; 389-DS needs ~550Mi for BDB region files
             - {name: dshm, mountPath: /dev/shm}
-          # 443 not 389 — same reasoning as dc1
+          # 443 not 389, same reasoning as dc1
           startupProbe:
             tcpSocket: {port: 443}
             periodSeconds: 20

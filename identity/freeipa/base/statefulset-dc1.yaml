@@ -1,4 +1,4 @@
-# dc1 — first master. Unattended ipa-server-install on first boot (~10 min),
+# dc1: first master. Unattended ipa-server-install on first boot (~10 min),
 # then all state lives on the /data PVC; later boots just start services.
 # NEVER scale above 1: a FreeIPA DC is an individually-identified server.
 apiVersion: apps/v1
@@ -64,8 +64,8 @@ spec:
               # rewrite cannot fix; /etc/hosts wins for both directions.
               PEER_IP=$(getent hosts freeipa-dc2 | awk '{print $1}') || true
               [ -n "$PEER_IP" ] && echo "$PEER_IP dc2.$IPA_DOMAIN" >> /etc/hosts
-              # Advertise a stable IP (not the ephemeral pod IP) in IPA DNS —
-              # the entrypoint feeds this to the IP-update machinery. Default is
+              # Advertise a stable IP (not the ephemeral pod IP) in IPA DNS.
+              # The entrypoint feeds this to the IP-update machinery. Default is
               # the Service ClusterIP (right for cluster-internal tiers); an
               # overlay sets IPA_SERVER_IP_OVERRIDE to the LoadBalancer IP when
               # real LAN clients resolve this DC through AdGuard (phase 4).
@@ -109,8 +109,8 @@ spec:
             # k8s defaults /dev/shm to 64Mi; 389-DS needs ~550Mi for BDB region files
             - {name: dshm, mountPath: /dev/shm}
           # Probe 443, not 389: LDAP answers mid-install, httpd only near the
-          # end — a DC isn't "Ready" until the full stack is up.
-          # First boot runs a full server install — allow up to 30 min.
+          # end. A DC isn't "Ready" until the full stack is up.
+          # First boot runs a full server install, allow up to 30 min.
           startupProbe:
             tcpSocket: {port: 443}
             periodSeconds: 20

@@ -1,4 +1,4 @@
-# Secrets — never commit real credentials
+# Secrets. Never commit real credentials
 *.key
 *.pem
 *.p12

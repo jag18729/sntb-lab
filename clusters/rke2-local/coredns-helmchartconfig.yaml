@@ -1,4 +1,4 @@
-# RKE2 manages CoreDNS via the rke2-coredns Helm chart — the k3s-style
+# RKE2 manages CoreDNS via the rke2-coredns Helm chart. The k3s-style
 # "coredns-custom" ConfigMap import does NOT exist here. Custom rewrite rules
 # go through HelmChartConfig values instead, and overriding `servers` replaces
 # the whole block, so the default plugins must be reproduced below.

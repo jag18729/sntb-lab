@@ -132,6 +132,30 @@ hl-kinit-test:
 	$(KUBECTL_HL) -n $(NAMESPACE) exec -it freeipa-dc1-0 -- \
 		/bin/bash -c 'echo "$$PASSWORD" | kinit admin && klist && ipa server-find'
 
+# ---- messaging (Artemis on pi2 K3s; see docs/architecture/messaging.md, ADR-0007) ----
+MS_NAMESPACE := messaging
+MS_OVERLAY   := messaging/artemis/overlays/homelab
+
+.PHONY: ms-deploy ms-status ms-logs ms-shell
+
+## Secret "artemis-admin" is created out-of-band (see messaging/artemis/base/kustomization.yaml), not generated here
+ms-deploy:
+	@$(KUBECTL_HL) -n $(MS_NAMESPACE) get secret artemis-admin >/dev/null 2>&1 || { \
+		echo ">> Secret artemis-admin not found. Create it first:"; \
+		echo "     kubectl --context sntb-homelab -n $(MS_NAMESPACE) create secret generic artemis-admin \\"; \
+		echo "       --from-literal=user=artemis --from-literal=password=<your-password>"; \
+		exit 1; }
+	kustomize build $(MS_OVERLAY) | $(KUBECTL_HL) apply -f -
+
+ms-status:
+	$(KUBECTL_HL) -n $(MS_NAMESPACE) get pods,pvc,svc -o wide
+
+ms-logs:
+	$(KUBECTL_HL) -n $(MS_NAMESPACE) logs -f artemis-0
+
+ms-shell:
+	$(KUBECTL_HL) -n $(MS_NAMESPACE) exec -it artemis-0 -- /bin/bash
+
 # ---- network lab (containerlab + Nokia SR Linux, ThinkStation; see ADR-0006) ----
 NETLAB_TOPO := network/topologies/srl-basic.clab.yml
 

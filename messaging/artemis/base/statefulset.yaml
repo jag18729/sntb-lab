@@ -23,7 +23,7 @@ spec:
       terminationGracePeriodSeconds: 60
       containers:
         - name: artemis
-          # Built on pi2 from the 2.55.0 binary tarball (see ../image/) — Docker
+          # Built on pi2 from the 2.55.0 binary tarball (see ../image/). Docker
           # Hub's official image stopped at 2.44.0. cri-dockerd shares docker's
           # local store, so no registry is involved; never set Always pull.
           image: sntb/artemis:2.55.0

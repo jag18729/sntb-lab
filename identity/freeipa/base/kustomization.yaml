@@ -11,4 +11,4 @@ resources:
 
 # Overlays must provide:
 #  - ConfigMap "freeipa-config" (IPA_DOMAIN, IPA_REALM) via configMapGenerator
-#  - Secret "freeipa-passwords" (key: password) created out-of-band — never in git
+#  - Secret "freeipa-passwords" (key: password) created out-of-band, never in git

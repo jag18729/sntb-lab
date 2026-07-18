@@ -35,7 +35,7 @@ metadata:
     app.kubernetes.io/name: freeipa
     app.kubernetes.io/instance: dc2
 spec:
-  # Same as dc1 — see comment there.
+  # Same as dc1, see comment there.
   publishNotReadyAddresses: true
   selector:
     app.kubernetes.io/name: freeipa

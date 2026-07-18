@@ -1,5 +1,5 @@
 # MetalLB address pool for the rke2-local VM. RKE2 has no built-in
-# LoadBalancer (k3s's klipper-lb is k3s-only) — MetalLB provides Service
+# LoadBalancer (k3s's klipper-lb is k3s-only). MetalLB provides Service
 # LoadBalancer IPs, same as the phase-4 home lab will.
 #
 # Pool lives in OrbStack's VM subnet (192.168.60.0/24); high range to stay

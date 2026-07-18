@@ -1,6 +1,6 @@
 # Built from the upstream binary tarball because Docker Hub's official image
-# (apache/activemq-artemis) stopped publishing at 2.44.0 — we want 2.55.0 to
-# match the local learning install. Build ON pi2 (native arm64, cri-dockerd
+# (apache/activemq-artemis) stopped publishing at 2.44.0, and we want 2.55.0 to
+# match the local learning install. Build on pi2 (native arm64, cri-dockerd
 # shares the image store with K3s):
 #   scp apache-artemis-2.55.0-bin.tar.gz Dockerfile docker-run.sh pi2:/tmp/artemis-build/
 #   ssh pi2 "cd /tmp/artemis-build && sudo docker build -t sntb/artemis:2.55.0 ."

@@ -1,4 +1,4 @@
-# Local overlay — k3d cluster "sntb-local" on the workstation.
+# Local overlay: k3d cluster "sntb-local" on the workstation.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 

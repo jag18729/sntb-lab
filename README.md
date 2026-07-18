@@ -1,9 +1,15 @@
 # SNTB: Space Network Test Bed
 
 Infrastructure monorepo for the Space Network Test Bed. A professional-grade home
-lab built subsystem by subsystem. The first subsystem is **identity**: two FreeIPA
-domain controllers running on Kubernetes. They replace per-host local accounts
-("Linux-Auth") with centralized users, Kerberos SSO, HBAC, and sudo policy.
+lab built subsystem by subsystem.
+
+- **identity**: two FreeIPA domain controllers running on Kubernetes. They replace
+  per-host local accounts ("Linux-Auth") with centralized users, Kerberos SSO,
+  HBAC, and sudo policy.
+- **messaging**: Apache ActiveMQ Artemis, a message broker for the rest of the
+  lab (AMQP, MQTT, STOMP, and Artemis's native core protocol).
+- **network**: a containerlab routing and protocol lab, separate from production
+  gear.
 
 ## Repo map
 
@@ -12,7 +18,9 @@ sntb/
 ├── docs/
 │   ├── MASTER_PLAN.md           # Phased roadmap. Start here.
 │   ├── architecture/
-│   │   └── identity.md          # FreeIPA topology, DNS, storage, security design
+│   │   ├── identity.md          # FreeIPA topology, DNS, storage, security design
+│   │   ├── messaging.md         # Artemis topology, image build, secrets, storage
+│   │   └── network-lab.md       # containerlab plus SR Linux setup and usage
 │   ├── decisions/               # Architecture Decision Records (ADRs)
 │   └── runbooks/
 │       └── client-enrollment.md # Moving a host off local auth onto FreeIPA
@@ -23,6 +31,12 @@ sntb/
 │           ├── local/           # dev: k3d on the workstation
 │           ├── rke2-local/      # staging: RKE2 in an OrbStack VM (MetalLB IPs)
 │           └── homelab/         # Phase 4: pi2 K3s production tier (dc1 live)
+├── messaging/
+│   └── artemis/
+│       ├── image/               # Dockerfile, built on pi2 from the upstream tarball
+│       ├── base/                # Kustomize base: StatefulSet + headless/NodePort Services
+│       └── overlays/
+│           └── homelab/         # pi2 K3s: local-path storage class, live
 ├── clusters/
 │   ├── local/                   # k3d cluster config + CoreDNS customization
 │   ├── rke2-local/              # RKE2 VM runbook, MetalLB pool, CoreDNS HelmChartConfig
@@ -60,6 +74,7 @@ to enroll a test client and log in with a FreeIPA identity.
 | 3 | Identity design (users, groups, HBAC, sudo) plus client enrollment | **Done.** allow_all off, SSO ssh and central sudo proven, scripted in `scripts/phase3-identity.sh`. |
 | 4 | Home lab deployment (`homelab` overlay on pi2 K3s, ADR-0005) | **dc1 live at 192.168.50.60.** Single-DC interim, dc2 awaits a second node. |
 | 5 | Backups, monitoring, SOPS, fleet enrollments | **Next up.** The backup CronJob gates real enrollments. |
+| - | Messaging: Artemis on pi2 K3s, NodePort (ADR-0007) | **Live at 192.168.50.52 (NodePorts 30616/30161/30672/30883).** 100-message round trip and pod-delete persistence drill both passed. No backup CronJob yet. |
 | - | Network lab (containerlab plus Nokia SR Linux, ADR-0006) | **Live.** Image pulled, topology deployed on the ThinkStation. Cisco XRd Free and Cisco IOL were both ruled out on licensing grounds first. |
 
 **Resuming work?** Read [docs/WORKLOG.md](docs/WORKLOG.md). Session log, every
@@ -80,6 +95,9 @@ Recorded as ADRs in [docs/decisions/](docs/decisions/). Highlights:
   DHCP stay external. [ADR-0004](docs/decisions/0004-delegated-dns-subzone.md)
 - Phase 4 runs on **pi2's existing K3s**, not a new RKE2 cluster. Single-DC
   until a second node exists. [ADR-0005](docs/decisions/0005-homelab-on-pi2-k3s.md)
+- Messaging's broker image is **built on pi2 from the upstream tarball**, not
+  pulled from a registry, and exposed via **NodePort, not MetalLB** (identity
+  already owns the one MetalLB pool). [ADR-0007](docs/decisions/0007-messaging-artemis-nodeport.md)
 - Network lab runs **containerlab plus Nokia SR Linux on the ThinkStation.**
   No Kubernetes. Cisco XRd Free and Cisco IOL were both ruled out on
   licensing and sourcing grounds. [ADR-0006](docs/decisions/0006-network-lab-containerlab-srlinux.md)

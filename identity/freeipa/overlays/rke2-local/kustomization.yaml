@@ -1,4 +1,4 @@
-# rke2-local overlay — RKE2 staging VM on the workstation (clusters/rke2-local/).
+# rke2-local overlay: RKE2 staging VM on the workstation (clusters/rke2-local/).
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
@@ -18,7 +18,7 @@ configMapGenerator:
       - IPA_REALM=IPA.SNTB.LAB
 
 patches:
-  # Both DCs get MetalLB LoadBalancer IPs — the phase-4 pattern (fixed,
+  # Both DCs get MetalLB LoadBalancer IPs, the phase-4 pattern (fixed,
   # well-known per-DC addresses for DNS delegation and client configs).
   - target:
       kind: Service

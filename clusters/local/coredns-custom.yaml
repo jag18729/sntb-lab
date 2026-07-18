@@ -1,4 +1,4 @@
-# In-cluster resolution of the DC FQDNs before IPA DNS exists — required so
+# In-cluster resolution of the DC FQDNs before IPA DNS exists. Required so
 # dc2 can find dc1 during ipa-replica-install, and so DCs resolve each other
 # across restarts. k3s CoreDNS imports /etc/coredns/custom/*.override from
 # this ConfigMap. Apply, then: kubectl -n kube-system rollout restart deploy coredns

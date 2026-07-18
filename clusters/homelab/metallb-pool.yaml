@@ -1,9 +1,9 @@
-# MetalLB address pool for the pi2 (sentinel-node) K3s cluster — phase 4.
+# MetalLB address pool for the pi2 (sentinel-node) K3s cluster, phase 4.
 # K3s runs with --disable servicelb, so MetalLB owns LoadBalancer services.
 #
 # 192.168.50.60 = dc1.ipa.sntb.lab on the matrix LAN (UDM, reachable from the
 # whole home network without PA-220 cross-zone rules). Announced via L2 on
-# eth2 only — pi2's other legs (eth1 dmz-security, wg0, tailscale0) must not
+# eth2 only. pi2's other legs (eth1 dmz-security, wg0, tailscale0) must not
 # ARP for it.
 #
 # TODO (UDM Network app was 502 on deploy day): add a fixed-IP exclusion /
