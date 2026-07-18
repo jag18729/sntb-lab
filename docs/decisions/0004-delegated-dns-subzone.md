@@ -18,9 +18,9 @@ DNSSEC validation off because upstream is an internal resolver).
 
 ## Consequences
 
-- SRV records, replica records, and client autodiscovery are self-maintaining —
-  no manual record sync with the external DNS.
-- Client hosts can keep their names in the parent zone; realm/domain mapping is
-  handled by SRV lookups (domain ≠ hostname suffix is fine).
+- SRV records, replica records, and client autodiscovery are self-maintaining.
+  No manual record sync with the external DNS.
+- Client hosts can keep their names in the parent zone. Realm/domain mapping is
+  handled by SRV lookups (the domain does not need to match the hostname suffix).
 - Local phase 1 has no parent DNS: in-cluster resolution uses CoreDNS rewrites;
   workstation access uses mapped localhost ports and explicit `--server` flags.

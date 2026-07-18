@@ -2,7 +2,7 @@
 
 CLUSTER      := sntb-local
 # Pin every kubectl call to the k3d cluster: OrbStack's built-in k8s registers its
-# own context and can steal the default (bit us on 2026-07-09 — see WORKLOG).
+# own context and can steal the default. Bit us on 2026-07-09, see WORKLOG.
 KUBECTL      := kubectl --context k3d-$(CLUSTER)
 NAMESPACE    := identity
 OVERLAY      := identity/freeipa/overlays/local
@@ -10,7 +10,7 @@ SECRET_NAME  := freeipa-passwords
 
 .PHONY: tools up deploy redeploy status logs-dc1 logs-dc2 shell-dc1 kinit-test down nuke
 
-## brew-install the local toolchain (docker engine NOT included — use OrbStack or Docker Desktop)
+## brew-install the local toolchain (docker engine not included, use OrbStack or Docker Desktop)
 tools:
 	brew install k3d kubernetes-cli kustomize
 	@command -v docker >/dev/null || echo ">> No docker engine found. Install OrbStack (brew install --cask orbstack) or Docker Desktop, then start it."
@@ -97,7 +97,7 @@ rke2-kinit-test:
 
 # ---- homelab tier (pi2 K3s, phase 4; see clusters/homelab/README.md) ----
 # Context sntb-homelab = pi2's K3s API at https://192.168.50.52:6749
-# (Tailscale fallback: 100.64.0.10 — not in the API cert SANs, use LAN IP).
+# (Tailscale fallback: 100.64.0.10, not in the API cert SANs, use LAN IP).
 KUBECTL_HL := kubectl --context sntb-homelab
 OVERLAY_HL := identity/freeipa/overlays/homelab
 

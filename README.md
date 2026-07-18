@@ -1,16 +1,16 @@
-# SNTB — Space Network Test Bed
+# SNTB: Space Network Test Bed
 
-Infrastructure monorepo for the Space Network Test Bed: a professional-grade home
-lab environment built subsystem by subsystem. The first subsystem is **identity**:
-two FreeIPA domain controllers running on Kubernetes, replacing per-host local
-accounts ("Linux-Auth") with centralized users, Kerberos SSO, HBAC, and sudo policy.
+Infrastructure monorepo for the Space Network Test Bed. A professional-grade home
+lab built subsystem by subsystem. The first subsystem is **identity**: two FreeIPA
+domain controllers running on Kubernetes. They replace per-host local accounts
+("Linux-Auth") with centralized users, Kerberos SSO, HBAC, and sudo policy.
 
 ## Repo map
 
 ```
 sntb/
 ├── docs/
-│   ├── MASTER_PLAN.md           # Phased roadmap — start here
+│   ├── MASTER_PLAN.md           # Phased roadmap. Start here.
 │   ├── architecture/
 │   │   └── identity.md          # FreeIPA topology, DNS, storage, security design
 │   ├── decisions/               # Architecture Decision Records (ADRs)
@@ -53,33 +53,33 @@ to enroll a test client and log in with a FreeIPA identity.
 
 | Phase | Scope | State |
 |-------|-------|-------|
-| 0 | Workstation tooling bootstrap | **done** (OrbStack + k3d + kubectl + kustomize) |
-| 1 | dc1 on local k3d | **done** — clean install, kinit + restart-persistence verified |
-| 2 | dc2 replica + failover test | **done** — failover drill passed on the RKE2 tier; DNA range gap found + fixed |
-| — | RKE2 staging tier (`rke2-local`, ADR-0002) | **live** — full topology on RKE2 in an OrbStack VM; MetalLB, PSA, explicit storage |
-| 3 | Identity design (users/groups/HBAC/sudo) + client enrollment | **done** — allow_all off, SSO ssh + central sudo proven; scripted in `scripts/phase3-identity.sh` |
-| 4 | Home lab deployment (`homelab` overlay on pi2 K3s, ADR-0005) | **dc1 LIVE at 192.168.50.60** — single-DC interim; dc2 awaits a second node |
-| 5 | Backups, monitoring, SOPS, fleet enrollments | next up — the backup CronJob gates real enrollments |
-| — | Network lab (containerlab + Nokia SR Linux, ADR-0006) | **live** — image pulled, topology deployed on ThinkStation (Cisco XRd Free and IOL both ruled out on licensing grounds first) |
+| 0 | Workstation tooling bootstrap | **Done.** OrbStack, k3d, kubectl, kustomize. |
+| 1 | dc1 on local k3d | **Done.** Clean install, kinit and restart persistence verified. |
+| 2 | dc2 replica plus failover test | **Done.** Failover drill passed on the RKE2 tier. DNA range gap found and fixed. |
+| - | RKE2 staging tier (`rke2-local`, ADR-0002) | **Live.** Full topology on RKE2 in an OrbStack VM. MetalLB, PSA, explicit storage. |
+| 3 | Identity design (users, groups, HBAC, sudo) plus client enrollment | **Done.** allow_all off, SSO ssh and central sudo proven, scripted in `scripts/phase3-identity.sh`. |
+| 4 | Home lab deployment (`homelab` overlay on pi2 K3s, ADR-0005) | **dc1 live at 192.168.50.60.** Single-DC interim, dc2 awaits a second node. |
+| 5 | Backups, monitoring, SOPS, fleet enrollments | **Next up.** The backup CronJob gates real enrollments. |
+| - | Network lab (containerlab plus Nokia SR Linux, ADR-0006) | **Live.** Image pulled, topology deployed on the ThinkStation. Cisco XRd Free and Cisco IOL were both ruled out on licensing grounds first. |
 
-**Resuming work?** Read [docs/WORKLOG.md](docs/WORKLOG.md) — session log, every
+**Resuming work?** Read [docs/WORKLOG.md](docs/WORKLOG.md). Session log, every
 bug's root cause, and what's next. Five k8s-specific bugs were found and fixed
-getting FreeIPA to install (GSSAPI/PrivateTmp, PTR leaks, conncheck vs readiness —
-all documented there).
+getting FreeIPA to install (GSSAPI/PrivateTmp, PTR leaks, conncheck vs readiness).
+All documented there.
 
 ## Key design decisions
 
 Recorded as ADRs in [docs/decisions/](docs/decisions/). Highlights:
 
 - FreeIPA runs on Kubernetes as **one StatefulSet per DC** (identity-pinned pets,
-  not interchangeable replicas) — [ADR-0001](docs/decisions/0001-freeipa-on-kubernetes.md)
-- **k3d locally → k3s/RKE2 in the lab**, same Rancher lineage — [ADR-0002](docs/decisions/0002-k3d-local-k3s-homelab.md)
-- Image `quay.io/freeipa/freeipa-server:rocky-9` — multi-arch (arm64 native on
-  Apple Silicon, amd64 in the lab) — [ADR-0003](docs/decisions/0003-rocky9-image.md)
-- FreeIPA serves only a **delegated DNS subzone** (`ipa.sntb.lab`); parent DNS and
-  DHCP stay external — [ADR-0004](docs/decisions/0004-delegated-dns-subzone.md)
-- Phase 4 runs on **pi2's existing K3s** (not a new RKE2 cluster), single-DC
-  until a second node exists — [ADR-0005](docs/decisions/0005-homelab-on-pi2-k3s.md)
-- Network lab runs **containerlab + Nokia SR Linux on the ThinkStation** (no
-  Kubernetes; Cisco XRd Free and IOL were both ruled out on licensing/sourcing
-  grounds) — [ADR-0006](docs/decisions/0006-network-lab-containerlab-srlinux.md)
+  not interchangeable replicas). [ADR-0001](docs/decisions/0001-freeipa-on-kubernetes.md)
+- **k3d locally, then k3s/RKE2 in the lab.** Same Rancher lineage. [ADR-0002](docs/decisions/0002-k3d-local-k3s-homelab.md)
+- Image `quay.io/freeipa/freeipa-server:rocky-9`. Multi-arch: arm64 native on
+  Apple Silicon, amd64 in the lab. [ADR-0003](docs/decisions/0003-rocky9-image.md)
+- FreeIPA serves only a **delegated DNS subzone** (`ipa.sntb.lab`). Parent DNS and
+  DHCP stay external. [ADR-0004](docs/decisions/0004-delegated-dns-subzone.md)
+- Phase 4 runs on **pi2's existing K3s**, not a new RKE2 cluster. Single-DC
+  until a second node exists. [ADR-0005](docs/decisions/0005-homelab-on-pi2-k3s.md)
+- Network lab runs **containerlab plus Nokia SR Linux on the ThinkStation.**
+  No Kubernetes. Cisco XRd Free and Cisco IOL were both ruled out on
+  licensing and sourcing grounds. [ADR-0006](docs/decisions/0006-network-lab-containerlab-srlinux.md)

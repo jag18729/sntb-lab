@@ -13,13 +13,13 @@ to commit to RKE2 and start learning its mechanics before lab hardware exists.
 
 Three tiers, promote-through-environments:
 
-1. **Dev — k3d** (`sntb-local`): disposable clusters, fastest iteration loop,
+1. **Dev, k3d** (`sntb-local`): disposable clusters, fastest iteration loop,
    ships local-path storage and klipper-lb out of the box. Stays.
-2. **Staging — RKE2 in an OrbStack Linux VM** (`rke2` machine, Rocky 9 arm64,
-   context `rke2-local`): real RKE2 mechanics on this workstation — Pod
+2. **Staging, RKE2 in an OrbStack Linux VM** (`rke2` machine, Rocky 9 arm64,
+   context `rke2-local`): real RKE2 mechanics on this workstation. Pod
    Security Admission, MetalLB, explicit storage provisioning, Helm-managed
    CoreDNS. Config in `clusters/rke2-local/`.
-3. **Prod — RKE2 on home-lab hardware** (phase 4): same manifests, new overlay
+3. **Prod, RKE2 on home-lab hardware** (phase 4): same manifests, new overlay
    with the lab's MetalLB pool and real storage.
 
 ## What RKE2 changes vs k3s/k3d (the integration surface)
@@ -32,14 +32,14 @@ Three tiers, promote-through-environments:
 | Privileged pods | permissive by default | PSA labels on the namespace (enforce: privileged) |
 | Security posture | lightweight defaults | CIS-oriented hardening (the learning payoff) |
 
-`identity/freeipa/base/` is untouched by the distro change — the base/overlay
+`identity/freeipa/base/` is untouched by the distro change. The base/overlay
 split exists exactly for this.
 
 ## Consequences
 
-- Two live clusters on the workstation (k3d + RKE2 VM); kubectl contexts are
-  pinned everywhere after the 2026-07-09 wrong-cluster incident.
-- The privileged-pod PSA labels land in the base namespace (harmless on k3d,
-  required posture-work on RKE2) — starts the phase-5 hardening conversation.
+- Two live clusters on the workstation (k3d and the RKE2 VM). kubectl contexts
+  are pinned everywhere after the 2026-07-09 wrong-cluster incident.
+- The privileged-pod PSA labels land in the base namespace. Harmless on k3d,
+  required posture work on RKE2. Starts the phase-5 hardening conversation.
 - Cluster-specific config stays quarantined in `clusters/<name>/`, never in
   `identity/`.

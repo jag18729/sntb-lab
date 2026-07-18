@@ -1,8 +1,8 @@
 # Runbook: enroll a Linux host into FreeIPA (off local auth)
 
-Goal: a host where login, access control, and sudo come from the DCs — no local
-user accounts in daily use. Works for a test VM/container (phase 3) and real lab
-hosts (phase 4).
+Goal: a host where login, access control, and sudo come from the DCs, with no
+local user accounts in daily use. Works for a test VM/container (phase 3) and
+real lab hosts (phase 4).
 
 ## Prerequisites
 
@@ -23,7 +23,7 @@ ipa host-add client1.ipa.sntb.lab --random --force   # note the printed OTP
 ```
 
 ```sh
-# On the client — RHEL-family. Install sshd FIRST (see note below):
+# On the client, RHEL-family. Install sshd first (see note below):
 sudo dnf install -y ipa-client openssh-server
 # Debian-family: sudo apt install -y freeipa-client openssh-server
 
@@ -37,15 +37,15 @@ sudo ipa-client-install \
 ```
 
 Notes:
-- `--mkhomedir` — home directories auto-created on first login (pam_oddjob_mkhomedir).
-- `--fixed-primary` + two `--server` flags: explicit server list with failover,
-  useful until DNS SRV discovery is in place; once the delegated zone works,
+- `--mkhomedir`: home directories auto-created on first login (pam_oddjob_mkhomedir).
+- `--fixed-primary` plus two `--server` flags: explicit server list with failover,
+  useful until DNS SRV discovery is in place. Once the delegated zone works,
   drop both and let autodiscovery do it.
 - Force Kerberos over TCP (LB-friendly): in `/etc/krb5.conf` `[libdefaults]`
   add `udp_preference_limit = 1`.
 - **Install openssh-server BEFORE enrolling** (learned 2026-07-13): the
   installer only configures components it finds. sshd installed afterward
-  lacks `GSSAPIAuthentication yes` → SSO ssh fails with a bare
+  lacks `GSSAPIAuthentication yes`, so SSO ssh fails with a bare
   "Permission denied". Fix after the fact:
   `printf 'GSSAPIAuthentication yes\n' > /etc/ssh/sshd_config.d/04-ipa.conf && systemctl restart sshd`
 - **Local-user name collisions** (learned 2026-07-13): if a local account has

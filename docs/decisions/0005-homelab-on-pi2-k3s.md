@@ -9,12 +9,12 @@ phase-4 decisions; everything else from that decision set stands)
 The locked phase-4 plan called for RKE2 on consolidated Pi hardware with both
 DCs at Site-A. Reality on deploy day:
 
-- pi2 (Pi 5, 16GB, NVMe) — the only node meeting the identity sizing rule —
-  already runs K3s v1.34 with six production namespaces (guardquote, sentinel,
+- pi2 (Pi 5, 16GB, NVMe) is the only node meeting the identity sizing rule.
+  It already runs K3s v1.34 with six production namespaces (guardquote, sentinel,
   heirloom, marketpulse, monitoring, nettools). RKE2 cannot coexist with K3s
-  on one host; replacing K3s means migrating all of that for zero functional
+  on one host. Replacing K3s means migrating all of that for zero functional
   gain (the RKE2 staging tier already proved the manifests are distro-portable).
-- No second >=8GB node exists yet. pi1 (Pi 4, 8GB) fails the storage rule —
+- No second >=8GB node exists yet. pi1 (Pi 4, 8GB) fails the storage rule,
   and on deploy day its SD card was found emergency-read-only (ext4 journal
   abort), proving the "SD cards are an etcd/389-DS corruption hazard" clause
   in the worst way.
@@ -29,8 +29,8 @@ DCs at Site-A. Reality on deploy day:
    Services in git. dc2 scales up when a second >=8GB NVMe node exists
    (MASTER_PLAN phase-4 hardware task).
 3. dc1's identity IP is **192.168.50.60** (MetalLB L2 on pi2's eth2, matrix
-   LAN) — reachable fleet-wide without per-zone PA-220 rules for DNS;
-   enrollment ports get per-zone rules host by host as clients enroll.
+   LAN). Reachable fleet-wide without per-zone PA-220 rules for DNS.
+   Enrollment ports get per-zone rules host by host as clients enroll.
 
 ## Consequences
 
