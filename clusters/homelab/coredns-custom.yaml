@@ -1,0 +1,22 @@
+# In-cluster resolution of the DC FQDNs before IPA DNS exists — same purpose
+# as clusters/local/coredns-custom.yaml, with one pi2-specific difference:
+# this K3s runs with --cluster-domain=sentinel.local (NOT cluster.local), so
+# the rewrite targets must use the sentinel.local service names.
+#
+# k3s CoreDNS imports /etc/coredns/custom/*.override from this ConfigMap.
+# Apply, then: kubectl -n kube-system rollout restart deploy coredns
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: coredns-custom
+  namespace: kube-system
+data:
+  ipa.override: |
+    rewrite stop {
+      name exact dc1.ipa.sntb.lab freeipa-dc1.identity.svc.sentinel.local
+      answer auto
+    }
+    rewrite stop {
+      name exact dc2.ipa.sntb.lab freeipa-dc2.identity.svc.sentinel.local
+      answer auto
+    }

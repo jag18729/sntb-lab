@@ -94,3 +94,40 @@ rke2-logs-dc2:
 rke2-kinit-test:
 	$(KUBECTL_RKE2) -n $(NAMESPACE) exec -it freeipa-dc1-0 -- \
 		/bin/bash -c 'echo "$$PASSWORD" | kinit admin && klist && ipa server-find'
+
+# ---- homelab tier (pi2 K3s, phase 4; see clusters/homelab/README.md) ----
+# Context sntb-homelab = pi2's K3s API at https://192.168.50.52:6749
+# (Tailscale fallback: 100.64.0.10 — not in the API cert SANs, use LAN IP).
+KUBECTL_HL := kubectl --context sntb-homelab
+OVERLAY_HL := identity/freeipa/overlays/homelab
+
+.PHONY: hl-deploy hl-redeploy hl-status hl-logs-dc1 hl-shell-dc1 hl-kinit-test
+
+hl-deploy:
+	$(KUBECTL_HL) get ns $(NAMESPACE) >/dev/null 2>&1 || $(KUBECTL_HL) create ns $(NAMESPACE)
+	@$(KUBECTL_HL) -n $(NAMESPACE) get secret $(SECRET_NAME) >/dev/null 2>&1 || { \
+		PW=$$(openssl rand -base64 18); \
+		$(KUBECTL_HL) -n $(NAMESPACE) create secret generic $(SECRET_NAME) --from-literal=password="$$PW"; \
+		echo ">> Generated admin/DM password (make hl-show-password)"; }
+	kustomize build $(OVERLAY_HL) | $(KUBECTL_HL) apply -f -
+
+hl-redeploy:
+	$(KUBECTL_HL) -n $(NAMESPACE) delete sts freeipa-dc1 freeipa-dc2 --ignore-not-found
+	$(KUBECTL_HL) -n $(NAMESPACE) delete pvc data-freeipa-dc1-0 data-freeipa-dc2-0 --ignore-not-found
+	kustomize build $(OVERLAY_HL) | $(KUBECTL_HL) apply -f -
+
+hl-show-password:
+	@$(KUBECTL_HL) -n $(NAMESPACE) get secret $(SECRET_NAME) -o jsonpath='{.data.password}' | base64 -d; echo
+
+hl-status:
+	$(KUBECTL_HL) -n $(NAMESPACE) get pods,pvc,svc -o wide
+
+hl-logs-dc1:
+	$(KUBECTL_HL) -n $(NAMESPACE) logs -f freeipa-dc1-0
+
+hl-shell-dc1:
+	$(KUBECTL_HL) -n $(NAMESPACE) exec -it freeipa-dc1-0 -- /bin/bash
+
+hl-kinit-test:
+	$(KUBECTL_HL) -n $(NAMESPACE) exec -it freeipa-dc1-0 -- \
+		/bin/bash -c 'echo "$$PASSWORD" | kinit admin && klist && ipa server-find'

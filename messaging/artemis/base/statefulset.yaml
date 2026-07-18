@@ -1,0 +1,75 @@
+# Apache ActiveMQ Artemis broker, single instance (SNTB messaging subsystem).
+# The official image runs `artemis create` into /var/lib/artemis-instance on
+# first boot when it's empty, so the ENTIRE instance (broker.xml, users/roles,
+# journal, paging) lives on the PVC. Env vars below only take effect on that
+# first create; after that, edit the files on the volume and restart.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: artemis
+  labels:
+    app.kubernetes.io/name: artemis
+spec:
+  serviceName: artemis
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: artemis
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: artemis
+    spec:
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: artemis
+          # Built on pi2 from the 2.55.0 binary tarball (see ../image/) — Docker
+          # Hub's official image stopped at 2.44.0. cri-dockerd shares docker's
+          # local store, so no registry is involved; never set Always pull.
+          image: sntb/artemis:2.55.0
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: ARTEMIS_USER
+              valueFrom:
+                secretKeyRef: {name: artemis-admin, key: user}
+            - name: ARTEMIS_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: artemis-admin, key: password}
+            # Image default, made explicit: web console must bind 0.0.0.0 to be
+            # reachable through the Service; relax-jolokia skips origin checks
+            # the console needs when accessed by node IP.
+            - name: EXTRA_ARGS
+              value: "--http-host 0.0.0.0 --relax-jolokia"
+          ports:
+            - {name: core,    containerPort: 61616}
+            - {name: amqp,    containerPort: 5672}
+            - {name: mqtt,    containerPort: 1883}
+            - {name: stomp,   containerPort: 61613}
+            - {name: console, containerPort: 8161}
+          resources:
+            requests: {cpu: 250m, memory: 512Mi}
+            # Generated artemis.profile defaults to -Xmx2G; real RSS stays far
+            # lower at lab load. Tune heap on the PV (etc/artemis.profile) if
+            # this ever needs tightening.
+            limits: {memory: 2560Mi}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/artemis-instance}
+          # First boot creates the instance (fast, well under a minute even on
+          # the Pi); broker is usable once the core acceptor answers.
+          startupProbe:
+            tcpSocket: {port: 61616}
+            periodSeconds: 10
+            failureThreshold: 30
+          readinessProbe:
+            tcpSocket: {port: 61616}
+            periodSeconds: 15
+          livenessProbe:
+            tcpSocket: {port: 8161}
+            periodSeconds: 30
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests: {storage: 5Gi}

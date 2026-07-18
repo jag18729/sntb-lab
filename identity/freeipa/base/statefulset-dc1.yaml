@@ -50,14 +50,26 @@ spec:
               fi
               mkdir -p /usr/lib/systemd/system/httpd.service.d
               printf '[Service]\nPrivateTmp=false\n' > /usr/lib/systemd/system/httpd.service.d/no-private-tmp.conf
+              # 3. 16K-page kernels (Pi 5 default, kernel*-2712): the bundled
+              #    jemalloc is built for 4K pages and aborts EVERY dirsrv-unit
+              #    process ("Unsupported system page size" -> dirsrv never
+              #    starts; see WORKLOG Bug 7). Removing the library turns the
+              #    unit's LD_PRELOAD into a harmless ld.so warning and 389-DS
+              #    runs on glibc malloc. 4K kernels keep jemalloc.
+              if [ "$(getconf PAGESIZE)" != "4096" ]; then
+                rm -f /usr/lib64/dirsrv/lib/libjemalloc.so.2
+              fi
               # Peer DC via its stable Service ClusterIP: reverse lookups of the
               # ClusterIP hit kube PTR records (cluster name) that the CoreDNS
               # rewrite cannot fix; /etc/hosts wins for both directions.
               PEER_IP=$(getent hosts freeipa-dc2 | awk '{print $1}') || true
               [ -n "$PEER_IP" ] && echo "$PEER_IP dc2.$IPA_DOMAIN" >> /etc/hosts
-              # Advertise the stable Service ClusterIP (not the ephemeral pod IP)
-              # in IPA DNS — the entrypoint feeds this to the IP-update machinery.
-              export IPA_SERVER_IP=$(getent hosts freeipa-dc1 | awk '{print $1}') || true
+              # Advertise a stable IP (not the ephemeral pod IP) in IPA DNS —
+              # the entrypoint feeds this to the IP-update machinery. Default is
+              # the Service ClusterIP (right for cluster-internal tiers); an
+              # overlay sets IPA_SERVER_IP_OVERRIDE to the LoadBalancer IP when
+              # real LAN clients resolve this DC through AdGuard (phase 4).
+              export IPA_SERVER_IP="${IPA_SERVER_IP_OVERRIDE:-$(getent hosts freeipa-dc1 | awk '{print $1}')}" || true
               exec /usr/local/sbin/init "$@"
             - init-wrapper
           args:

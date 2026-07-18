@@ -82,33 +82,39 @@ Design the directory the way production would (done 2026-07-13 on the RKE2 tier)
       directory users on client1; the local VM account remains only as the
       break-glass the runbook mandates anyway.
 
-## Phase 4 — Home lab deployment (decisions locked 2026-07-13)
+## Phase 4 — Home lab deployment (dc1 LIVE 2026-07-17; see ADR-0005)
 
-**Target:** both DCs at the Site-A site on consolidated Raspberry Pi hardware
-(arm64 — the multi-arch image choice in ADR-0003 was for this). Domain stays
-`sntb.lab` / realm `IPA.SNTB.LAB` — FINAL (owner decision, twice confirmed;
-internal-only lab naming, site-b.us stays a Cloudflare-only public concern).
+**Target (revised by ADR-0005):** dc1 at Site-A on pi2's *existing K3s*
+cluster; dc2 waits for a second ≥8GB NVMe node. Domain stays `sntb.lab` /
+realm `IPA.SNTB.LAB` — FINAL (owner decision, twice confirmed; internal-only
+lab naming, site-b.us stays a Cloudflare-only public concern).
 
-- [x] Lab distro: **RKE2** (ADR-0002 resolved; staging tier proved the manifests).
-- [ ] Hardware consolidation plan (FIRST TASK): inventory pi0/pi1 models+RAM;
-      decide how Pi 2 (Pi 5 16GB, NVMe, currently K3s + services) hosts or
-      shares identity duty. Sizing rule: RKE2 ~2.5GB + ~2.5GB per DC —
-      the 16GB unit can host RKE2 + one DC comfortably; second DC needs a
-      second ≥8GB node. NVMe per identity node (SD cards are an etcd/389-DS
-      corruption hazard); ~$70/node for HAT+SSD where missing.
-- [ ] Stable service IPs: MetalLB pool carved from the Site-A LAN (UDM-managed;
-      confirm subnet/VLAN — observability lives at 192.168.20.x).
-- [ ] DNS: **AdGuard conditional forwarding** for `ipa.sntb.lab` → the two DC
-      MetalLB IPs (upstream-per-domain, the delegation substitute — ADR-0004's
-      split still holds: parent DNS external to IPA). UDM keeps DHCP; set
-      domain search list so short names resolve.
-- [ ] Storage: node-pinned local-path + scheduled `ipa-backup` exports
-      (Longhorn deferred — two-node cluster, blast radius accepted; the
-      restore drill is a phase-5 requirement anyway).
-- [ ] Directory: greenfield on the lab cluster; re-run the phase-3 design
-      (users/groups/HBAC/sudo are a 10-minute script now).
+- [x] Lab distro: RKE2 for new clusters (ADR-0002) — **superseded for pi2 by
+      ADR-0005**: dc1 runs on the existing production K3s v1.34 rather than
+      migrating six workload namespaces for a distro preference.
+- [x] **dc1 deployed and validated (2026-07-17)**: `homelab` overlay,
+      ~9-minute install on the Pi 5 NVMe, kinit + restart-persistence +
+      hbactest all green. Uncovered Bug 7 (16K-page kernel vs bundled
+      jemalloc — see WORKLOG).
+- [ ] Hardware consolidation, remaining: spec the second ≥8GB NVMe node for
+      dc2 (~$70/node HAT+SSD where missing). pi1 disqualified until its
+      SD→SSD migration (card went emergency-read-only 2026-07-15 — the
+      hazard this rule predicted).
+- [x] Stable service IP: MetalLB v0.15.3, pool 192.168.50.60/32 on pi2 eth2
+      (matrix LAN). TODO on the UDM (Network app was down on deploy day):
+      DHCP exclusion for .60 + static lease for pi2 eth2 .52.
+- [x] DNS: AdGuard conditional forwarding `[/ipa.sntb.lab/]192.168.50.60`
+      live on pi0 (primary) and pi1 (secondary). Parent DNS stays external
+      to IPA per ADR-0004. Domain search list still TODO on UDM DHCP.
+- [x] Storage: explicit `local-path` on the NVMe root; `ipa-backup` CronJob
+      is the phase-5 gate (mandatory before real enrollments — single DC).
+- [x] Directory: greenfield, built by `scripts/phase3-identity.sh`
+      (idempotent; allow_all disabled, HBAC/sudo verified via hbactest).
 - [ ] Enroll the real lab hosts one at a time (pi0/pi1/pi3 as clients); keep a
       local break-glass account with a vaulted password on each host.
+      Per-zone PA-220 rules (88/389/443/464/636) checked per host.
+- [ ] dc2 on the second node when it exists (overlay already ships it at
+      `replicas: 0`; force the DNA chunk claim right after the replica join).
 - [ ] Later (phase 4.5, optional): third DC at the Site-B site over the
       Tailscale/PA-220 mesh — true multi-site replication.
 

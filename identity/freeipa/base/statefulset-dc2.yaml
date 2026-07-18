@@ -55,13 +55,18 @@ spec:
               fi
               mkdir -p /usr/lib/systemd/system/httpd.service.d
               printf '[Service]\nPrivateTmp=false\n' > /usr/lib/systemd/system/httpd.service.d/no-private-tmp.conf
+              # 16K-page kernels: drop the 4K-built jemalloc so dirsrv can
+              # start (see dc1 wrapper + WORKLOG Bug 7).
+              if [ "$(getconf PAGESIZE)" != "4096" ]; then
+                rm -f /usr/lib64/dirsrv/lib/libjemalloc.so.2
+              fi
               # dc1 via its stable Service ClusterIP — replica promotion reverse-
               # resolves the master's IP, and kube PTR records leak the cluster
               # name ("host name does not match primary host name" failure).
               PEER_IP=$(getent hosts freeipa-dc1 | awk '{print $1}') || true
               [ -n "$PEER_IP" ] && echo "$PEER_IP dc1.$IPA_DOMAIN" >> /etc/hosts
-              # Advertise the stable Service ClusterIP — see dc1.
-              export IPA_SERVER_IP=$(getent hosts freeipa-dc2 | awk '{print $1}') || true
+              # Advertise a stable IP — see dc1 (overlay-overridable for LB IPs).
+              export IPA_SERVER_IP="${IPA_SERVER_IP_OVERRIDE:-$(getent hosts freeipa-dc2 | awk '{print $1}')}" || true
               exec /usr/local/sbin/init "$@"
             - init-wrapper
           args:

@@ -1,10 +1,18 @@
-# Homelab overlay — phase 4 placeholder. Before use:
-#  - swap IPA_DOMAIN/IPA_REALM if a real owned domain replaces sntb.lab
-#  - patch both Services to type LoadBalancer with fixed MetalLB/kube-vip IPs
-#    (metallb.universe.tf/loadBalancerIPs annotation) — these IPs go into the
-#    parent zone's NS delegation for ipa.<domain>
-#  - set an explicit storageClassName (e.g. longhorn) on the volumeClaimTemplates
-#  - pin the image to a digest; move the admin secret to SOPS+age
+# Homelab overlay — phase 4: pi2 (sentinel-node), the EXISTING K3s cluster.
+#
+# Deviations from the phase-4 plan as locked on 2026-07-13 (see ADR-0005):
+#  - K3s, not RKE2: pi2 already runs production workloads on K3s v1.34; the
+#    manifests are proven distro-portable (k3d phases 1-2, RKE2 staging).
+#  - Single DC for now: dc2 is scaled to 0 until a second >=8GB node exists.
+#    The dc2 StatefulSet + Service stay defined so the topology intent and
+#    the conncheck/publishNotReadyAddresses machinery are ready when it lands.
+#
+# Cluster facts this overlay depends on (verified 2026-07-17):
+#  - cluster domain is sentinel.local -> clusters/homelab/coredns-custom.yaml
+#  - servicelb + traefik disabled -> MetalLB owns LoadBalancer (clusters/homelab/)
+#  - default StorageClass local-path on NVMe root (made explicit below)
+#
+# Still deferred to phase 5: image digest pin, SOPS+age for the admin secret.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
@@ -18,7 +26,60 @@ resources:
 configMapGenerator:
   - name: freeipa-config
     options:
-      disableNameSuffixHash: true
+      disableNameSuffixHash: true   # base references the name literally
     literals:
       - IPA_DOMAIN=ipa.sntb.lab
       - IPA_REALM=IPA.SNTB.LAB
+
+patches:
+  # dc1 gets the fixed identity IP on the matrix LAN. This address goes into
+  # AdGuard's conditional forwarding rule ([/ipa.sntb.lab/]192.168.50.60) and
+  # every client's krb5/ldap config — treat it as permanent.
+  - target:
+      kind: Service
+      name: freeipa-dc1
+    patch: |-
+      - op: add
+        path: /spec/type
+        value: LoadBalancer
+      - op: add
+        path: /metadata/annotations
+        value:
+          metallb.universe.tf/loadBalancerIPs: 192.168.50.60
+  # LAN clients resolve dc1.ipa.sntb.lab through AdGuard -> IPA DNS, so the
+  # advertised A record must be the LoadBalancer IP, not the ClusterIP.
+  # (Pods still get the ClusterIP via the CoreDNS rewrite — both paths hold.)
+  - target:
+      kind: StatefulSet
+      name: freeipa-dc1
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: IPA_SERVER_IP_OVERRIDE
+          value: 192.168.50.60
+  # Interim single-DC posture: dc2 defined but not running (no second node yet).
+  - target:
+      kind: StatefulSet
+      name: freeipa-dc2
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 0
+  # Explicit storage (the placeholder's own TODO): pin both DCs to local-path.
+  # Node-local NVMe + scheduled ipa-backup exports is the accepted phase-4
+  # storage posture (Longhorn deferred).
+  - target:
+      kind: StatefulSet
+      name: freeipa-dc1
+    patch: |-
+      - op: add
+        path: /spec/volumeClaimTemplates/0/spec/storageClassName
+        value: local-path
+  - target:
+      kind: StatefulSet
+      name: freeipa-dc2
+    patch: |-
+      - op: add
+        path: /spec/volumeClaimTemplates/0/spec/storageClassName
+        value: local-path

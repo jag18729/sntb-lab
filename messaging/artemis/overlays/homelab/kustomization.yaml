@@ -1,0 +1,18 @@
+# Homelab overlay — pi2 (sentinel-node) K3s cluster, same posture as the
+# identity homelab overlay: node-local NVMe via local-path, made explicit.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: messaging
+
+resources:
+  - ../../base
+
+patches:
+  - target:
+      kind: StatefulSet
+      name: artemis
+    patch: |-
+      - op: add
+        path: /spec/volumeClaimTemplates/0/spec/storageClassName
+        value: local-path

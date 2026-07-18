@@ -1,0 +1,36 @@
+# Headless Service: stable DNS identity for the StatefulSet (artemis-0.artemis).
+apiVersion: v1
+kind: Service
+metadata:
+  name: artemis
+  labels:
+    app.kubernetes.io/name: artemis
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: artemis
+  ports:
+    - {name: core,    port: 61616}
+    - {name: amqp,    port: 5672}
+    - {name: mqtt,    port: 1883}
+    - {name: stomp,   port: 61613}
+    - {name: console, port: 8161}
+---
+# External access, cluster NodePort convention (30xxx). MetalLB is NOT used:
+# its pool is a /32 dedicated to FreeIPA (192.168.50.60). Reach the broker at
+# the node IP (192.168.50.52) or pi2's Tailscale IP (100.64.0.10).
+apiVersion: v1
+kind: Service
+metadata:
+  name: artemis-external
+  labels:
+    app.kubernetes.io/name: artemis
+spec:
+  type: NodePort
+  selector:
+    app.kubernetes.io/name: artemis
+  ports:
+    - {name: core,    port: 61616, nodePort: 30616}
+    - {name: console, port: 8161,  nodePort: 30161}
+    - {name: amqp,    port: 5672,  nodePort: 30672}
+    - {name: mqtt,    port: 1883,  nodePort: 30883}

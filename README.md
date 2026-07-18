@@ -22,12 +22,14 @@ sntb/
 │       └── overlays/
 │           ├── local/           # dev: k3d on the workstation
 │           ├── rke2-local/      # staging: RKE2 in an OrbStack VM (MetalLB IPs)
-│           └── homelab/         # Phase 4: RKE2 in the lab (placeholder)
+│           └── homelab/         # Phase 4: pi2 K3s production tier (dc1 live)
 ├── clusters/
 │   ├── local/                   # k3d cluster config + CoreDNS customization
-│   └── rke2-local/              # RKE2 VM runbook, MetalLB pool, CoreDNS HelmChartConfig
+│   ├── rke2-local/              # RKE2 VM runbook, MetalLB pool, CoreDNS HelmChartConfig
+│   └── homelab/                 # pi2 K3s: MetalLB pool, CoreDNS custom, bring-up runbook
 ├── scripts/
-│   └── bootstrap-local.sh       # One-shot local bring-up
+│   ├── bootstrap-local.sh       # One-shot local bring-up
+│   └── phase3-identity.sh       # Idempotent directory design (users/HBAC/sudo)
 └── Makefile                     # make tools / up / deploy / status / down
 ```
 
@@ -51,11 +53,11 @@ to enroll a test client and log in with a FreeIPA identity.
 |-------|-------|-------|
 | 0 | Workstation tooling bootstrap | **done** (OrbStack + k3d + kubectl + kustomize) |
 | 1 | dc1 on local k3d | **done** — clean install, kinit + restart-persistence verified |
-| 2 | dc2 replica + failover test | **replication live** (topology + cross-DC reads verified); failover drill remaining |
+| 2 | dc2 replica + failover test | **done** — failover drill passed on the RKE2 tier; DNA range gap found + fixed |
 | — | RKE2 staging tier (`rke2-local`, ADR-0002) | **live** — full topology on RKE2 in an OrbStack VM; MetalLB, PSA, explicit storage |
-| 3 | Identity design (users/groups/HBAC/sudo) + client enrollment | next up — runbook drafted |
-| 4 | Home lab deployment (RKE2, MetalLB, DNS delegation) | planned — distro decided, sizing rule in WORKLOG |
-| 5 | DNS/DHCP integration, backups, monitoring | planned |
+| 3 | Identity design (users/groups/HBAC/sudo) + client enrollment | **done** — allow_all off, SSO ssh + central sudo proven; scripted in `scripts/phase3-identity.sh` |
+| 4 | Home lab deployment (`homelab` overlay on pi2 K3s, ADR-0005) | **dc1 LIVE at 192.168.50.60** — single-DC interim; dc2 awaits a second node |
+| 5 | Backups, monitoring, SOPS, fleet enrollments | next up — the backup CronJob gates real enrollments |
 
 **Resuming work?** Read [docs/WORKLOG.md](docs/WORKLOG.md) — session log, every
 bug's root cause, and what's next. Five k8s-specific bugs were found and fixed
@@ -73,3 +75,5 @@ Recorded as ADRs in [docs/decisions/](docs/decisions/). Highlights:
   Apple Silicon, amd64 in the lab) — [ADR-0003](docs/decisions/0003-rocky9-image.md)
 - FreeIPA serves only a **delegated DNS subzone** (`ipa.sntb.lab`); parent DNS and
   DHCP stay external — [ADR-0004](docs/decisions/0004-delegated-dns-subzone.md)
+- Phase 4 runs on **pi2's existing K3s** (not a new RKE2 cluster), single-DC
+  until a second node exists — [ADR-0005](docs/decisions/0005-homelab-on-pi2-k3s.md)

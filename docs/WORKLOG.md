@@ -1,5 +1,95 @@
 # Worklog
 
+## 2026-07-17 — Phase 4: dc1 LIVE on pi2 (production tier) + Bug 7
+
+**dc1.ipa.sntb.lab is serving at 192.168.50.60** from pi2's existing K3s
+cluster. Install was clean on the second attempt (first hit Bug 7, below).
+~9 minutes end-to-end on the Pi 5 NVMe — faster than either Mac tier.
+
+### What changed vs the locked plan → ADR-0005
+
+K3s (not RKE2) on pi2; single DC (dc2 at `replicas: 0`) until a second >=8GB
+NVMe node exists. Everything else stands: sntb.lab, AdGuard conditional
+forwarding, node-local storage, MetalLB fixed IP.
+
+### Deploy facts
+
+- New `homelab` overlay + `clusters/homelab/` (MetalLB v0.15.3 pool
+  192.168.50.60/32 pinned to eth2, coredns-custom for the **sentinel.local**
+  cluster domain — pi2's K3s is non-default, `--cluster-domain=sentinel.local`).
+- kubeconfig context `sntb-homelab` → https://192.168.50.52:6749; new
+  `hl-*` Make targets mirror the rke2-* set.
+- Validated: kinit-test ✓; restart-persistence ✓ (pod Ready again in 29s, no
+  reinstall); WebUI over the LB from the LAN ✓; hbactest matrix ✓
+  (labadmin=True / labops=False / admin=False on sshd@dc1).
+- Phase-3 identity design is now **scripted**: `scripts/phase3-identity.sh`
+  (idempotent; applied to the greenfield directory, allow_all disabled).
+- AdGuard conditional upstream `[/ipa.sntb.lab/]192.168.50.60` live on pi0
+  (primary) and pi1 (secondary). Both DMZ Pis reach .60:53 through the
+  PA-220 already — no new rules needed for DNS. Enrollment ports get
+  checked per host later.
+
+### Bug 7 — 16K-page kernel vs 389-DS's bundled jemalloc ✅ fixed
+
+- **Symptom:** CrashLoopBackOff, container exit 123, `kubectl logs` empty.
+  On the PVC: `AssertionError: Another instance named 'IPA-SNTB-LAB' may
+  already exist` on every restart after the first.
+- **Root cause (journal on the PVC proved it):** pi2's Pi 5 kernel
+  (`6.12.75-rpt-rpi-2712`) uses **16K memory pages**. 389-DS ships a
+  jemalloc built for 4K pages and LD_PRELOADs it into every dirsrv-unit
+  process — even the ExecStartPre shell:
+  `ds_systemd_ask_password_acl: <jemalloc>: Unsupported system page size`
+  → `sh: xmalloc: cannot allocate 12 bytes` → dirsrv never starts → the
+  image's failure path powers the container off (that's the silent 123).
+  The first crash left a half-created dirsrv instance on /data; retries
+  then failed instantly on the leftover (the misleading "already exist").
+- **Why the Mac tiers never saw it:** their VM kernels use 4K pages.
+- **Fix (both DC wrappers, page-size-conditional):**
+  `[ "$(getconf PAGESIZE)" != "4096" ] && rm -f /usr/lib64/dirsrv/lib/libjemalloc.so.2`
+  — ld.so treats a missing LD_PRELOAD target as a warning; 389-DS runs on
+  glibc malloc. 4K tiers keep jemalloc. (Host-side alternative — forcing
+  the Pi to the 4K `kernel8.img` — rejected: wrong blast radius for a node
+  running the whole production stack.)
+- **Lessons:** (1) exit code + empty logs = look at the *persisted journal*
+  on the PVC; (2) "already exists" on a fresh volume means a previous
+  attempt died mid-create — find THAT failure; (3) arm64 ≠ arm64: page
+  size is part of the ABI surface, and Pi 5 defaults differ from every VM.
+
+### IPA_SERVER_IP now overlay-overridable
+
+The wrapper's `IPA_SERVER_IP=<Service ClusterIP>` is right for in-cluster
+tiers but wrong for LAN clients resolving through AdGuard. New
+`IPA_SERVER_IP_OVERRIDE` env (homelab sets 192.168.50.60); dc1's A record
+corrected via `ipa dnsrecord-mod`. Note: `ipa-server-update-self-ip-address`
+**fails in-cluster** on every boot (GSS-TSIG nsupdate discovers the cluster
+CoreDNS `ns.dns.sentinel.local` instead of IPA's named) — pre-existing on
+all tiers, harmless (it dies before modifying; the LDAP record stays).
+
+### Collateral find — pi1 SD card emergency-read-only since 07-15
+
+While adding pi1's AdGuard upstream: its root fs had been `emergency_ro`
+for two days (ext4 journal abort, 61 errors — dockerd write triggered it).
+PostgreSQL (GuardQuote) was refusing connections; monitoring couldn't
+persist. Owner approved reboot → fsck. **This is the phase-4 storage rule
+("SD cards are a corruption hazard") proving itself on schedule** — pi1
+needs the SD→SSD migration before it's considered for any identity role.
+
+### Next session
+
+- [ ] Enroll first real client (pick an ops host; runbook + per-zone
+      PA-220 ports 88/389/443/464/636 check)
+- [ ] Phase-5 preview: `ipa-backup` CronJob + restore drill (mandatory
+      while single-DC — see ADR-0005)
+- [ ] UDM (Network app was 502 today): DHCP exclusion for .60, static
+      lease for pi2 eth2 .52
+- [ ] pi1: SD→SSD migration plan; fix adguardhome-sync (origin still
+      points at pi0's old 192.168.50.101)
+- [ ] **Apache Artemis 2.55.0** (tarball parked in ~/Downloads on the
+      ThinkStation): next SNTB subsystem — messaging. Note: a prior
+      session's memory says an Artemis-on-pi2-K3s image (NodePorts
+      30616/30161) already exists — reconcile before building anew.
+- [ ] Password policy + OTP (deferred phase-3 tail)
+
 ## 2026-07-13 (evening) — Phase 3: identity design + client enrollment DONE
 
 The "get off Linux-Auth" phase, on the RKE2 tier. All in the directory now:
