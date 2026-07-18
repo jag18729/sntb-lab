@@ -131,3 +131,17 @@ hl-shell-dc1:
 hl-kinit-test:
 	$(KUBECTL_HL) -n $(NAMESPACE) exec -it freeipa-dc1-0 -- \
 		/bin/bash -c 'echo "$$PASSWORD" | kinit admin && klist && ipa server-find'
+
+# ---- network lab (containerlab + Nokia SR Linux, ThinkStation; see ADR-0006) ----
+NETLAB_TOPO := network/topologies/srl-basic.clab.yml
+
+.PHONY: netlab-deploy netlab-destroy netlab-status
+
+netlab-deploy:
+	sudo containerlab deploy -t $(NETLAB_TOPO)
+
+netlab-destroy:
+	sudo containerlab destroy -t $(NETLAB_TOPO)
+
+netlab-status:
+	sudo containerlab inspect -t $(NETLAB_TOPO)

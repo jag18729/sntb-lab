@@ -27,6 +27,8 @@ sntb/
 │   ├── local/                   # k3d cluster config + CoreDNS customization
 │   ├── rke2-local/              # RKE2 VM runbook, MetalLB pool, CoreDNS HelmChartConfig
 │   └── homelab/                 # pi2 K3s: MetalLB pool, CoreDNS custom, bring-up runbook
+├── network/
+│   └── topologies/              # containerlab topologies (Nokia SR Linux, ADR-0006)
 ├── scripts/
 │   ├── bootstrap-local.sh       # One-shot local bring-up
 │   └── phase3-identity.sh       # Idempotent directory design (users/HBAC/sudo)
@@ -58,6 +60,7 @@ to enroll a test client and log in with a FreeIPA identity.
 | 3 | Identity design (users/groups/HBAC/sudo) + client enrollment | **done** — allow_all off, SSO ssh + central sudo proven; scripted in `scripts/phase3-identity.sh` |
 | 4 | Home lab deployment (`homelab` overlay on pi2 K3s, ADR-0005) | **dc1 LIVE at 192.168.50.60** — single-DC interim; dc2 awaits a second node |
 | 5 | Backups, monitoring, SOPS, fleet enrollments | next up — the backup CronJob gates real enrollments |
+| — | Network lab (containerlab + Nokia SR Linux, ADR-0006) | **live** — image pulled, topology deployed on ThinkStation (Cisco XRd Free and IOL both ruled out on licensing grounds first) |
 
 **Resuming work?** Read [docs/WORKLOG.md](docs/WORKLOG.md) — session log, every
 bug's root cause, and what's next. Five k8s-specific bugs were found and fixed
@@ -77,3 +80,6 @@ Recorded as ADRs in [docs/decisions/](docs/decisions/). Highlights:
   DHCP stay external — [ADR-0004](docs/decisions/0004-delegated-dns-subzone.md)
 - Phase 4 runs on **pi2's existing K3s** (not a new RKE2 cluster), single-DC
   until a second node exists — [ADR-0005](docs/decisions/0005-homelab-on-pi2-k3s.md)
+- Network lab runs **containerlab + Nokia SR Linux on the ThinkStation** (no
+  Kubernetes; Cisco XRd Free and IOL were both ruled out on licensing/sourcing
+  grounds) — [ADR-0006](docs/decisions/0006-network-lab-containerlab-srlinux.md)
