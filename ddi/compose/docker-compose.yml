@@ -1,0 +1,251 @@
+# SpatiumDDI, shadow-mode DDI stack for the SNTB lab (ThinkStation).
+# Derived from upstream docker-compose.yml at tag 2026.07.11-1
+# (github.com/spatiumddi/spatiumddi). Local changes:
+#   - trimmed to core + dns-bind9 + dhcp-kea (dropped dns-powerdns,
+#     dns-dnsdist, dhcp-kea-2, looking-glass and their volumes)
+#   - docker socket mount + DOCKER_GID group_add uncommented on api AND
+#     worker (upstream requires both for connection_type=unix Docker
+#     integration; the worker runs the reconcile tasks)
+#   - comments rewritten; upstream healthchecks, depends_on, ports and
+#     volumes kept as-is
+# Version is pinned via SPATIUMDDI_VERSION in .env (see .env.example).
+# Offset host ports (1053 DNS, 6767 DHCP) keep this stack shadow-only:
+# it cannot capture real LAN DNS/DHCP traffic. See ../README.md.
+
+name: spatiumddi
+
+services:
+
+  # ---- PostgreSQL ----
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    networks:
+      - spatiumddi
+    environment:
+      POSTGRES_USER: spatiumddi
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-changeme}
+      POSTGRES_DB: spatiumddi
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U spatiumddi"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ---- Redis ----
+  redis:
+    image: redis:8.6-alpine
+    restart: unless-stopped
+    networks:
+      - spatiumddi
+    command: redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  # ---- API backend ----
+  api:
+    image: ghcr.io/spatiumddi/spatiumddi-api:${SPATIUMDDI_VERSION:-latest}
+    restart: unless-stopped
+    networks:
+      - spatiumddi
+    ports:
+      - "${API_PORT:-8000}:8000"
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://spatiumddi:${POSTGRES_PASSWORD:-changeme}@postgres:5432/spatiumddi
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/1
+      CELERY_RESULT_BACKEND: redis://redis:6379/2
+      VERSION: ${SPATIUMDDI_VERSION:-dev}
+    volumes:
+      # Docker integration: read-only host socket so the control plane can
+      # mirror containers (containerlab nodes) as IPAM rows. DOCKER_GID must
+      # match the host socket gid: stat -c '%g' /var/run/docker.sock
+      # (110 on this host; set in .env). Wrong gid = EACCES for uid 1000.
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      # Slot-image upload storage (upstream default mount, kept).
+      - spatium_slot_images:/var/lib/spatiumddi/slot-images
+      # Packet-capture .pcap artifacts, shared with the worker (upstream
+      # default mount, kept; must stay in sync with the worker mount).
+      - spatium_pcaps:/var/lib/spatiumddi/pcaps
+    group_add:
+      - "${DOCKER_GID:-999}"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health/live')\""]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+
+  # ---- Celery worker ----
+  worker:
+    image: ghcr.io/spatiumddi/spatiumddi-api:${SPATIUMDDI_VERSION:-latest}
+    restart: unless-stopped
+    networks:
+      - spatiumddi
+    command: celery -A app.celery_app worker --loglevel=info --concurrency=4 -Q ipam,dns,dhcp,default
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://spatiumddi:${POSTGRES_PASSWORD:-changeme}@postgres:5432/spatiumddi
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/1
+      CELERY_RESULT_BACKEND: redis://redis:6379/2
+      VERSION: ${SPATIUMDDI_VERSION:-dev}
+    volumes:
+      # The worker runs the Docker reconcile tasks, so it needs the same
+      # read-only socket mount as the api (same DOCKER_GID note applies).
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      # Packet-capture .pcap artifacts; the worker writes, the api reads.
+      - spatium_pcaps:/var/lib/spatiumddi/pcaps
+    group_add:
+      - "${DOCKER_GID:-999}"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    # Upstream note: the image HEALTHCHECK probes /health/live, which is
+    # wrong for worker/beat (no HTTP listener). Celery-native ping instead.
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A app.celery_app inspect ping -d celery@$$HOSTNAME --timeout 5 >/dev/null 2>&1"]
+      interval: 30s
+      timeout: 10s
+      start_period: 30s
+      retries: 3
+
+  # ---- Celery beat (scheduler) ----
+  beat:
+    image: ghcr.io/spatiumddi/spatiumddi-api:${SPATIUMDDI_VERSION:-latest}
+    restart: unless-stopped
+    networks:
+      - spatiumddi
+    command: celery -A app.celery_app beat --loglevel=info
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://spatiumddi:${POSTGRES_PASSWORD:-changeme}@postgres:5432/spatiumddi
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/1
+      CELERY_RESULT_BACKEND: redis://redis:6379/2
+      VERSION: ${SPATIUMDDI_VERSION:-dev}
+    depends_on:
+      - redis
+    # Beat has no listener; cheapest liveness signal is "pid 1 is celery".
+    healthcheck:
+      test: ["CMD-SHELL", "grep -q 'celery' /proc/1/cmdline"]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+
+  # ---- Frontend (nginx + Vite build) ----
+  frontend:
+    image: ghcr.io/spatiumddi/spatiumddi-frontend:${SPATIUMDDI_VERSION:-latest}
+    restart: unless-stopped
+    networks:
+      - spatiumddi
+    ports:
+      - "${HTTP_PORT:-8077}:80"
+    depends_on:
+      - api
+
+  # ---- Migrations (one-shot at startup) ----
+  migrate:
+    image: ghcr.io/spatiumddi/spatiumddi-api:${SPATIUMDDI_VERSION:-latest}
+    networks:
+      - spatiumddi
+    command: alembic upgrade head
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://spatiumddi:${POSTGRES_PASSWORD:-changeme}@postgres:5432/spatiumddi
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  # ---- DNS agent (BIND9) ----
+  # Profile `dns` (back-compat alias) or `dns-bind9`. Host port 1053, NOT
+  # 53: shadow mode, AdGuard on pi0/pi1 stays authoritative for the LAN.
+  dns-bind9:
+    profiles: ["dns", "dns-bind9"]
+    image: ghcr.io/spatiumddi/dns-bind9:${SPATIUMDDI_VERSION:-latest}
+    restart: unless-stopped
+    networks:
+      - spatiumddi
+    environment:
+      CONTROL_PLANE_URL: http://api:8000
+      DNS_AGENT_KEY: ${DNS_AGENT_KEY:-changeme-dns-agent-key}
+      SERVER_NAME: dns-bind9
+      AGENT_GROUP: default
+      AGENT_ROLES: authoritative
+      SPATIUM_INSECURE_SKIP_TLS_VERIFY: "1"
+    volumes:
+      - dns_bind9_state:/var/lib/spatium-dns-agent
+      - dns_bind9_cache:/var/cache/bind
+    ports:
+      - "1053:53/udp"
+      - "1053:53/tcp"
+    depends_on:
+      api:
+        condition: service_started
+
+  # ---- DHCP agent (Kea, primary) ----
+  # Profile `dhcp`. Host port 6767/udp, NOT 67: shadow mode, the UDM stays
+  # the LAN DHCP server. 8001 is the Kea HA hook peer HTTP port (must be
+  # container 8000; host-mapped off 8000 so the api keeps it).
+  dhcp-kea:
+    profiles: ["dhcp"]
+    image: ghcr.io/spatiumddi/dhcp-kea:${SPATIUMDDI_VERSION:-latest}
+    restart: unless-stopped
+    networks:
+      - spatiumddi
+    environment:
+      # Control-plane URL the agent bootstraps + long-polls against.
+      SPATIUM_API_URL: http://api:8000
+      # Pre-shared key exchanged for a rotating JWT on first join.
+      SPATIUM_AGENT_KEY: ${DHCP_AGENT_KEY:-changeme-dhcp-agent-key}
+      # Unique server name (auto-registration + Kea HA this-server-name).
+      SPATIUM_SERVER_NAME: dhcp-kea
+      AGENT_GROUP: default
+      AGENT_ROLES: primary
+      # Self-signed lab control plane, skip TLS verify.
+      SPATIUM_INSECURE_SKIP_TLS_VERIFY: "1"
+    volumes:
+      - dhcp_kea_state:/var/lib/spatium-dhcp-agent
+      - dhcp_kea_leases:/var/lib/kea
+    ports:
+      - "6767:67/udp"
+      - "8001:8000/tcp"
+    depends_on:
+      api:
+        condition: service_started
+    # Kea binds UDP/67 (NET_BIND_SERVICE) and uses raw AF_PACKET sockets
+    # by default (NET_RAW). Kept per upstream; harmless in shadow mode.
+    cap_add:
+      - NET_BIND_SERVICE
+      - NET_RAW
+
+networks:
+  spatiumddi:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  redis_data:
+  dns_bind9_state:
+  dns_bind9_cache:
+  dhcp_kea_state:
+  dhcp_kea_leases:
+  spatium_slot_images:
+  spatium_pcaps:

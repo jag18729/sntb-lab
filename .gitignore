@@ -6,6 +6,8 @@ secrets/
 *.secret.yaml
 .env
 .env.*
+# Placeholder-only template, safe and meant to be committed (real values go in the untracked .env)
+!.env.example
 
 # Local kube/cluster state
 kubeconfig*

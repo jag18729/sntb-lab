@@ -175,3 +175,28 @@ netlab-destroy:
 
 netlab-status:
 	sudo containerlab inspect -t $(NETLAB_TOPO)
+
+# ---- ddi (SpatiumDDI shadow DNS/DHCP/IPAM, ThinkStation compose; see ddi/README.md, ADR-0009) ----
+# sudo matches the netlab pattern: the user is not in the docker group.
+DDI_DIR     := ddi/compose
+DDI_COMPOSE := sudo docker compose --project-directory $(DDI_DIR) --profile dns --profile dhcp
+
+.PHONY: ddi-up ddi-down ddi-status ddi-logs
+
+## Real secrets live in the untracked ddi/compose/.env (created from .env.example, see ddi/README.md)
+ddi-up:
+	@test -f $(DDI_DIR)/.env || { \
+		echo ">> $(DDI_DIR)/.env not found. Create it first:"; \
+		echo "     cp $(DDI_DIR)/.env.example $(DDI_DIR)/.env"; \
+		echo "   then replace every REPLACE_ME value per the comments in the file."; \
+		exit 1; }
+	$(DDI_COMPOSE) up -d
+
+ddi-down:
+	$(DDI_COMPOSE) down
+
+ddi-status:
+	$(DDI_COMPOSE) ps -a
+
+ddi-logs:
+	$(DDI_COMPOSE) logs -f
