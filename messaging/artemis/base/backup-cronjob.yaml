@@ -1,0 +1,60 @@
+# Daily snapshot of the whole broker instance (config + journal) onto a
+# separate small PVC. Supersedes the manual `kubectl exec ... tar` command
+# that was previously the only backup path (see the runbook). Retention: 7
+# daily snapshots, pruned by the job itself.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: artemis-backups
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: {storage: 2Gi}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: artemis-backup
+spec:
+  schedule: "0 3 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: OnFailure
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1001
+            fsGroup: 1001
+          containers:
+            - name: backup
+              image: sntb/artemis:2.55.0
+              imagePullPolicy: IfNotPresent
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities: {drop: ["ALL"]}
+              command:
+                - /bin/bash
+                - -c
+                - |
+                  set -euo pipefail
+                  STAMP=$(date +%F)
+                  # /data IS the instance root (etc/, data/, ... directly at
+                  # the top level, not nested under a subdir) because the
+                  # StatefulSet mounts the PVC straight at
+                  # /var/lib/artemis-instance. Tar the contents, not a name.
+                  tar czf "/backups/artemis-instance-${STAMP}.tgz" -C /data .
+                  echo ">> wrote /backups/artemis-instance-${STAMP}.tgz"
+                  find /backups -name 'artemis-instance-*.tgz' -mtime +7 -delete
+                  echo ">> retained: $(ls -1 /backups | wc -l) snapshot(s)"
+              volumeMounts:
+                - {name: data, mountPath: /data, readOnly: true}
+                - {name: backups, mountPath: /backups}
+          volumes:
+            - name: data
+              persistentVolumeClaim: {claimName: data-artemis-0}
+            - name: backups
+              persistentVolumeClaim: {claimName: artemis-backups}

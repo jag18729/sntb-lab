@@ -8,6 +8,7 @@ is a single broker on pi2 K3s, exposed via NodePort instead of MetalLB.
 ```
 messaging namespace, pi2 K3s cluster
   StatefulSet artemis (1 pod)
+    runAsNonRoot uid 1001, all capabilities dropped
   PVC data-artemis-0 (5Gi, local-path)
     all broker state: broker.xml, users/roles, journal, paging
 
@@ -17,6 +18,9 @@ messaging namespace, pi2 K3s cluster
     console  8161 -> 30161
     amqp     5672 -> 30672
     mqtt     1883 -> 30883
+
+  CronJob artemis-backup (daily 03:00, 7-day retention)
+  PVC artemis-backups (2Gi, local-path)
 ```
 
 Reach the broker from outside the cluster at the node IP (192.168.50.52) or
@@ -40,23 +44,47 @@ build finishes, no registry push needed.
 Secret `artemis-admin` (keys `user`, `password`) is created out-of-band and
 never committed, same discipline as identity's `freeipa-passwords`. Env vars
 `ARTEMIS_USER` / `ARTEMIS_PASSWORD` only take effect on the very first
-`artemis create` against an empty PVC. To rotate the password afterward,
-edit the broker's own `etc/artemis-users.properties` on the volume (see
-`messaging/artemis/image/docker-run.sh` for the create/skip logic), then
-restart the pod. Recreating the Secret alone does nothing once the instance
-exists.
+`artemis create` against an empty PVC. Recreating the Secret alone does
+nothing once the instance exists. To actually rotate the password:
+
+```sh
+NEWPW=$(openssl rand -base64 18)
+HASH=$(kubectl --context sntb-homelab -n messaging exec artemis-0 -- \
+  /opt/artemis/bin/artemis mask --hash "$NEWPW" | grep -oP '(?<=result: ).*')
+kubectl --context sntb-homelab -n messaging exec artemis-0 -- sh -c \
+  "sed -i 's|^admin = ENC(.*)|admin = ENC($HASH)|' /var/lib/artemis-instance/etc/artemis-users.properties"
+kubectl --context sntb-homelab -n messaging delete pod artemis-0   # re-reads the file; broker.xml already exists so create is skipped, no data lost
+```
+Then update the Secret to match, for documentation consistency only (it
+plays no functional role after first boot). Full walkthrough with
+verification steps: Obsidian `Artemis - Diagrams & Ops Runbook.md` §4.
 
 ## Storage
 
-5Gi PVC (`local-path`), same StorageClass as identity's DCs. No backup
-CronJob yet; this is the next open item for the subsystem.
+5Gi PVC (`data-artemis-0`, `local-path`), same StorageClass as identity's
+DCs. Note `local-path` enforces no capacity quota: the 5Gi request is
+advisory; the journal could in principle grow to fill the node's disk with
+no warning. Not urgent (23MB used as of 2026-07-18 on a 234G disk) but a
+known gap, not an assumed safety net.
+
+Backed up nightly by CronJob `artemis-backup` onto a separate 2Gi PVC
+(`artemis-backups`), 7-day retention. Trigger manually with:
+```sh
+kubectl --context sntb-homelab -n messaging create job --from=cronjob/artemis-backup artemis-backup-manual
+```
 
 ## Verify
 
 ```sh
-kubectl --context sntb-homelab -n messaging get pods,pvc,svc -o wide
+kubectl --context sntb-homelab -n messaging get pods,pvc,svc,cronjob -o wide
+make ms-validate   # scripted: ports reachable + PV-survival drill (messaging/artemis/scripts/validate.sh)
 ```
 
 Verified 2026-07-17: 100-message round trip over the core protocol, and a
 pod-delete persistence drill (deleted the pod, broker state was intact on
 restart from the same PVC).
+
+Verified 2026-07-19: security-hardened StatefulSet (non-root, capabilities
+dropped, httpGet probes, CPU limit) redeployed cleanly; `make ms-validate`
+passes; manual backup Job produced a tarball and pruning ran. Deliberately
+still open: Prometheus metrics, HA live/backup pair, secret sealing.

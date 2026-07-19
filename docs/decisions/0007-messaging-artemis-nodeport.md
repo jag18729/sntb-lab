@@ -35,6 +35,28 @@ Requirements:
    node IP (192.168.50.52) or pi2's Tailscale IP (100.64.0.10) on fixed
    NodePorts: core 30616, console 30161, AMQP 30672, MQTT 30883.
 4. Namespace `messaging`, separate from `identity`, same cluster.
+5. **Pod Security hardening applied at deploy, not deferred**, unlike identity
+   (FreeIPA needs `privileged: true` for systemd-in-container, tracked as a
+   phase-5 item there). Artemis has no such constraint: the image already
+   drops to uid 1001, so the StatefulSet runs `runAsNonRoot`,
+   `allowPrivilegeEscalation: false`, and drops all capabilities from day one.
+6. **Readiness/liveness probe on the console (`httpGet /console:8161`), not a
+   bare TCP accept.** A TCP accept succeeds before Hawtio/Jolokia has finished
+   initializing; the HTTP probe is a strictly stronger "is it actually usable"
+   signal, and needs no credentials.
+7. **CPU capped at 1 core** (`limits.cpu: "1"`), memory limit unchanged at
+   2560Mi. pi2 is shared with FreeIPA dc1; this bounds worst-case
+   noisy-neighbor impact. No CPU limit had been set previously; this was an
+   intentional gap closed on 2026-07-19, not a reaction to an observed problem.
+8. **Daily backup CronJob** (`messaging/artemis/base/backup-cronjob.yaml`)
+   replaces the earlier manual `tar` snapshot. Mounts the broker PVC
+   read-only plus a dedicated 2Gi `artemis-backups` PVC, snapshots nightly at
+   03:00, retains 7 days via `find -mtime +7 -delete` in the job itself.
+9. **Repeatable smoke test** (`messaging/artemis/scripts/validate.sh`, `make
+   ms-validate`): checks pod/PVC health, all four protocol ports, and re-runs
+   the PV-survival drill (produce N persistent messages, delete the pod,
+   confirm the same PV reattaches and all N messages are still consumable).
+   No test tooling had existed for either subsystem before this.
 
 ## Consequences
 
@@ -48,3 +70,11 @@ Requirements:
   reproducible CI builds, revisit with a proper image registry.
 - Verified 2026-07-17: 100-message round trip, and a pod-delete persistence
   drill (broker state survived a pod recreation against the same PVC).
+- Verified 2026-07-19: security-hardened StatefulSet reapplied cleanly, pod
+  came back Ready running as uid 1001 with all capabilities dropped;
+  `make ms-validate` passes end-to-end; a manually triggered backup Job wrote
+  a tarball to `artemis-backups` and pruning logic ran correctly.
+- Deliberately still deferred: Prometheus metrics plugin, HA live/backup
+  broker pair, and SOPS/sealed-secrets for `artemis-admin` (identity doesn't
+  do secret sealing yet either; a repo-wide pattern change, not specific to
+  this subsystem).

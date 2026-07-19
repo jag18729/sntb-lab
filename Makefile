@@ -136,7 +136,7 @@ hl-kinit-test:
 MS_NAMESPACE := messaging
 MS_OVERLAY   := messaging/artemis/overlays/homelab
 
-.PHONY: ms-deploy ms-status ms-logs ms-shell
+.PHONY: ms-deploy ms-status ms-logs ms-shell ms-validate
 
 ## Secret "artemis-admin" is created out-of-band (see messaging/artemis/base/kustomization.yaml), not generated here
 ms-deploy:
@@ -155,6 +155,12 @@ ms-logs:
 
 ms-shell:
 	$(KUBECTL_HL) -n $(MS_NAMESPACE) exec -it artemis-0 -- /bin/bash
+
+## Smoke test: ports reachable + PVC survives a pod reschedule. Needs the
+## artemis CLI locally (default ~/artemis/apache-artemis-2.55.0, override
+## with ARTEMIS_HOME).
+ms-validate:
+	messaging/artemis/scripts/validate.sh
 
 # ---- network lab (containerlab + Nokia SR Linux, ThinkStation; see ADR-0006) ----
 NETLAB_TOPO := network/topologies/srl-basic.clab.yml

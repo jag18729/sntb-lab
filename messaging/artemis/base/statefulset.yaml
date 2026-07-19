@@ -21,6 +21,13 @@ spec:
         app.kubernetes.io/name: artemis
     spec:
       terminationGracePeriodSeconds: 60
+      # Unlike FreeIPA (needs privileged:true for systemd-in-container), Artemis
+      # has no such constraint: the image already drops to uid 1001 (see
+      # ../image/Dockerfile), so full Pod Security hardening is free here.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        fsGroup: 1001
       containers:
         - name: artemis
           # Built on pi2 from the 2.55.0 binary tarball (see ../image/). Docker
@@ -28,6 +35,9 @@ spec:
           # local store, so no registry is involved; never set Always pull.
           image: sntb/artemis:2.55.0
           imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
           env:
             - name: ARTEMIS_USER
               valueFrom:
@@ -50,8 +60,10 @@ spec:
             requests: {cpu: 250m, memory: 512Mi}
             # Generated artemis.profile defaults to -Xmx2G; real RSS stays far
             # lower at lab load. Tune heap on the PV (etc/artemis.profile) if
-            # this ever needs tightening.
-            limits: {memory: 2560Mi}
+            # this ever needs tightening. CPU capped at 1 core to bound
+            # worst-case noisy-neighbor impact on pi2, which also runs
+            # FreeIPA dc1.
+            limits: {cpu: "1", memory: 2560Mi}
           volumeMounts:
             - {name: data, mountPath: /var/lib/artemis-instance}
           # First boot creates the instance (fast, well under a minute even on
@@ -60,11 +72,15 @@ spec:
             tcpSocket: {port: 61616}
             periodSeconds: 10
             failureThreshold: 30
+          # httpGet against the console (not a bare TCP accept): Hawtio/Jolokia
+          # only answers 200 once the broker has actually finished booting, so
+          # this is a strictly stronger readiness signal than "port is open".
+          # No credentials needed for a plain GET on /console.
           readinessProbe:
-            tcpSocket: {port: 61616}
+            httpGet: {path: /console, port: 8161}
             periodSeconds: 15
           livenessProbe:
-            tcpSocket: {port: 8161}
+            httpGet: {path: /console, port: 8161}
             periodSeconds: 30
   volumeClaimTemplates:
     - metadata:
