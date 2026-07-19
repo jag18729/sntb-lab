@@ -44,6 +44,41 @@ Default credentials, if you ever need to hit the management interface some
 other way: `admin` / `NokiaSrl1!`. containerlab also auto-enables SSH pubkey
 auth for root, admin, and linuxadmin if you have keys in `~/.ssh`.
 
+## Telemetry
+
+With the topology up, `make netlab-telemetry` runs
+`network/scripts/telemetry-bridge.sh`: a foreground bridge that subscribes
+to each node's ethernet-1/1 oper-state and statistics over gNMI and
+publishes them into Artemis over MQTT (NodePort 30883), topics
+`network/telemetry/r1` and `/r2`. gnmic has no MQTT output, hence the
+script; see [ADR-0008](../decisions/0008-telemetry-gnmic-mqtt-bridge.md)
+for the design and its tradeoffs. Preflight dependencies: `gnmic`,
+`mosquitto-clients`, and `jq` (gnmic pretty-prints even in event format, so
+the pipeline compacts it with `jq -c --unbuffered .`).
+
+Consume from the core protocol side with the DOTTED address (Artemis maps
+the MQTT `/` separator to the core delimiter `.`), and start the consumer
+BEFORE the bridge (MQTT topics drop messages that have no subscriber):
+
+```sh
+APW=$(kubectl --context sntb-homelab -n messaging get secret artemis-admin -o jsonpath='{.data.password}' | base64 -d)
+~/artemis/apache-artemis-2.55.0/bin/artemis consumer --url tcp://192.168.50.52:30616 \
+  --user admin --password "$APW" \
+  --destination topic://network.telemetry.r1 --message-count 5
+```
+
+To watch a live state change, flap r2's link while the bridge runs (SR
+Linux config changes need candidate mode plus a commit; a bare `sr_cli -d`
+set fails with a parsing error):
+
+```sh
+sudo docker exec clab-netlab-r2 sr_cli -e --post-command "commit now" \
+  "interface ethernet-1/1 admin-state disable"
+```
+
+r1's topic delivers the oper-state `down` event within about a second;
+re-enable the same way with `admin-state enable`.
+
 ## Notes
 
 - Topology name and node names are prefixed `clab-netlab-*` by containerlab's

@@ -26,6 +26,28 @@ messaging namespace, pi2 K3s cluster
 Reach the broker from outside the cluster at the node IP (192.168.50.52) or
 pi2's Tailscale IP (100.64.0.10) on the NodePorts above.
 
+## External producers
+
+`network/telemetry/*` is a live external producer path: the network lab's
+telemetry bridge (`make netlab-telemetry`, [ADR-0008](../decisions/0008-telemetry-gnmic-mqtt-bridge.md))
+publishes SR Linux interface telemetry over MQTT (:30883) on topics
+`network/telemetry/r1` and `network/telemetry/r2` while the netlab topology
+is up. Two gotchas for consumers:
+
+- Artemis maps the MQTT topic separator `/` to the core address delimiter
+  `.`, so core-protocol consumers must use `topic://network.telemetry.r1`;
+  subscribing to the slash form silently auto-creates a separate empty
+  address and receives nothing.
+- MQTT topics are multicast addresses: messages published with no active
+  subscriber are dropped, not queued. Start the consumer before the bridge.
+
+```sh
+APW=$(kubectl --context sntb-homelab -n messaging get secret artemis-admin -o jsonpath='{.data.password}' | base64 -d)
+~/artemis/apache-artemis-2.55.0/bin/artemis consumer --url tcp://192.168.50.52:30616 \
+  --user admin --password "$APW" \
+  --destination topic://network.telemetry.r1 --message-count 5
+```
+
 ## Image
 
 Built on pi2 from the upstream binary tarball, not pulled from a registry:

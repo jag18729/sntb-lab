@@ -24,8 +24,9 @@ The stack publishes offset host ports on purpose:
 On offset ports it cannot capture real LAN DNS or DHCP traffic. AdGuard
 (pi0/pi1) and the UDM DHCP server stay authoritative; this stack holds
 the lab address plan and proves the control-plane-to-agent sync path.
-See docs/decisions/0009 and docs/architecture/ddi.md (WP-C) for the
-promotion gates toward pi2.
+See [ADR-0009](../docs/decisions/0009-ddi-spatiumddi-shadow.md) and
+[docs/architecture/ddi.md](../docs/architecture/ddi.md) for the promotion
+gates toward pi2.
 
 ## Bring-up
 

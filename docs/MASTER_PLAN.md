@@ -128,8 +128,10 @@ lab naming, site-b.us stays a Cloudflare-only public concern).
       secret created out-of-band, which is fine pre-GitOps).
 - [ ] TLS: decide whether lab services trust the IPA CA (distribute the CA cert)
       or IPA gets certs from an external CA.
-- [ ] DNS/DHCP subsystem planning (external to FreeIPA, future SNTB subsystem:
-      likely BIND or Kea + this delegation model).
+- [x] DNS/DHCP subsystem (external to FreeIPA): arrived as SpatiumDDI, which
+      drives BIND9 and Kea agents from one control plane, live in shadow mode
+      on the ThinkStation. See [ADR-0009](decisions/0009-ddi-spatiumddi-shadow.md);
+      promotion to pi2 and delegation of `ddi.sntb.lab` are gated there.
 - [ ] Optional: Keycloak federated to FreeIPA for web-app SSO (OIDC/SAML on top
       of the directory).
 

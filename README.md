@@ -9,7 +9,9 @@ lab built subsystem by subsystem.
 - **messaging**: Apache ActiveMQ Artemis, a message broker for the rest of the
   lab (AMQP, MQTT, STOMP, and Artemis's native core protocol).
 - **network**: a containerlab routing and protocol lab, separate from production
-  gear.
+  gear, with a telemetry bridge streaming router state into the broker.
+- **ddi**: SpatiumDDI (DNS/DHCP/IPAM) in shadow mode: one control plane over
+  BIND9 and Kea agents on offset ports, holding the lab address plan.
 
 ## Repo map
 
@@ -20,7 +22,9 @@ sntb/
 │   ├── architecture/
 │   │   ├── identity.md          # FreeIPA topology, DNS, storage, security design
 │   │   ├── messaging.md         # Artemis topology, image build, secrets, storage
-│   │   └── network-lab.md       # containerlab plus SR Linux setup and usage
+│   │   ├── network-lab.md       # containerlab plus SR Linux setup and usage
+│   │   ├── ddi.md               # SpatiumDDI topology, ports, config runbook
+│   │   └── system-integration.md # Cross-subsystem view: what connects to what
 │   ├── decisions/               # Architecture Decision Records (ADRs)
 │   └── runbooks/
 │       └── client-enrollment.md # Moving a host off local auth onto FreeIPA
@@ -42,7 +46,11 @@ sntb/
 │   ├── rke2-local/              # RKE2 VM runbook, MetalLB pool, CoreDNS HelmChartConfig
 │   └── homelab/                 # pi2 K3s: MetalLB pool, CoreDNS custom, bring-up runbook
 ├── network/
+│   ├── scripts/                 # telemetry-bridge.sh: gNMI to Artemis MQTT (ADR-0008)
 │   └── topologies/              # containerlab topologies (Nokia SR Linux, ADR-0006)
+├── ddi/
+│   ├── compose/                 # SpatiumDDI stack, pinned; secrets in untracked .env
+│   └── README.md                # Shadow-mode DNS/DHCP/IPAM bring-up (ADR-0009)
 ├── scripts/
 │   ├── bootstrap-local.sh       # One-shot local bring-up
 │   └── phase3-identity.sh       # Idempotent directory design (users/HBAC/sudo)
@@ -75,7 +83,9 @@ to enroll a test client and log in with a FreeIPA identity.
 | 4 | Home lab deployment (`homelab` overlay on pi2 K3s, ADR-0005) | **dc1 live at 192.168.50.60.** Single-DC interim, dc2 awaits a second node. |
 | 5 | Backups, monitoring, SOPS, fleet enrollments | **Next up.** The backup CronJob gates real enrollments. |
 | - | Messaging: Artemis on pi2 K3s, NodePort (ADR-0007) | **Live at 192.168.50.52 (NodePorts 30616/30161/30672/30883).** 100-message round trip and pod-delete persistence drill both passed. No backup CronJob yet. |
-| - | Network lab (containerlab plus Nokia SR Linux, ADR-0006) | **Live.** Image pulled, topology deployed on the ThinkStation. Cisco XRd Free and Cisco IOL were both ruled out on licensing grounds first. |
+| - | Network lab (containerlab plus Nokia SR Linux, ADR-0006) | **Live.** Image pulled, topology deployed on the ThinkStation. Cisco XRd Free and Cisco IOL were both ruled out on licensing grounds first. Telemetry bridge into Artemis validated end to end (ADR-0008). |
+| - | DDI: SpatiumDDI shadow DNS/DHCP/IPAM on the ThinkStation (ADR-0009) | **Live in shadow mode.** Offset ports 1053/6767; AdGuard and UDM stay authoritative. Zone sync, Kea sync, Docker discovery, and persistence all validated. |
+| - | Cross-subsystem integration ([docs/architecture/system-integration.md](docs/architecture/system-integration.md)) | **Two live flows.** netlab telemetry into Artemis MQTT; SpatiumDDI Docker discovery sees the clab containers. Identity not yet integrated. |
 
 **Resuming work?** Read [docs/WORKLOG.md](docs/WORKLOG.md). Session log, every
 bug's root cause, and what's next. Five k8s-specific bugs were found and fixed
@@ -101,3 +111,9 @@ Recorded as ADRs in [docs/decisions/](docs/decisions/). Highlights:
 - Network lab runs **containerlab plus Nokia SR Linux on the ThinkStation.**
   No Kubernetes. Cisco XRd Free and Cisco IOL were both ruled out on
   licensing and sourcing grounds. [ADR-0006](docs/decisions/0006-network-lab-containerlab-srlinux.md)
+- Netlab telemetry reaches Artemis through an **on-demand gnmic-to-MQTT
+  bridge script** (gnmic has no MQTT output), matching containerlab's
+  ephemeral posture. [ADR-0008](docs/decisions/0008-telemetry-gnmic-mqtt-bridge.md)
+- DNS/DHCP/IPAM is **SpatiumDDI in shadow mode** on the ThinkStation: offset
+  ports keep AdGuard and the UDM authoritative; promotion to pi2 is gated.
+  [ADR-0009](docs/decisions/0009-ddi-spatiumddi-shadow.md)
