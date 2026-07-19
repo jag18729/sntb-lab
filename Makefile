@@ -165,7 +165,7 @@ ms-validate:
 # ---- network lab (containerlab + Nokia SR Linux, ThinkStation; see ADR-0006) ----
 NETLAB_TOPO := network/topologies/srl-basic.clab.yml
 
-.PHONY: netlab-deploy netlab-destroy netlab-status
+.PHONY: netlab-deploy netlab-destroy netlab-status netlab-telemetry
 
 netlab-deploy:
 	sudo containerlab deploy -t $(NETLAB_TOPO)
@@ -175,6 +175,10 @@ netlab-destroy:
 
 netlab-status:
 	sudo containerlab inspect -t $(NETLAB_TOPO)
+
+## stream SR Linux ethernet-1/1 telemetry into Artemis MQTT (topology must be up; Ctrl+C to stop)
+netlab-telemetry:
+	NETLAB_TOPO=$(NETLAB_TOPO) network/scripts/telemetry-bridge.sh
 
 # ---- ddi (SpatiumDDI shadow DNS/DHCP/IPAM, ThinkStation compose; see ddi/README.md, ADR-0009) ----
 # sudo matches the netlab pattern: the user is not in the docker group.
