@@ -1,0 +1,77 @@
+# Nightly online data backup of the dc1 FreeIPA server (phase 5 backup gate).
+#
+# How it works: this pod execs `ipa-backup --data --online` inside
+# freeipa-dc1-0 (verified flags, ipa-server 4.13.1: there is NO --password
+# option; the online LDAP backup binds over ldapi with root autobind, so no
+# secret is mounted here). The finished backup is streamed off the dc1 data
+# PVC onto the dedicated freeipa-backups PVC, then both sides are pruned.
+#
+# Image: alpine/k8s, multi-arch (arm64 verified 2026-07-19), matches the
+# cluster kubectl minor (v1.34.4) and ships a shell + tar, which the script
+# needs. rancher/kubectl was rejected: no shell in the image.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: freeipa-backup
+  labels:
+    app.kubernetes.io/name: freeipa-backup
+spec:
+  schedule: "30 3 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  # If the scheduler misses the window (node pressure, restart), still run
+  # within 10 minutes; later than that, skip and wait for the next night.
+  startingDeadlineSeconds: 600
+  jobTemplate:
+    spec:
+      # No retries: a failed ipa-backup should surface as a failed job, not
+      # hammer the DC again minutes later. hl-backup-run covers manual reruns.
+      backoffLimit: 0
+      activeDeadlineSeconds: 1800
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: freeipa-backup
+        spec:
+          serviceAccountName: freeipa-backup
+          restartPolicy: Never
+          containers:
+            - name: backup
+              image: alpine/k8s:1.34.4
+              command: [/bin/bash, -c]
+              args:
+                - |
+                  set -euo pipefail
+                  NS=identity
+                  POD=freeipa-dc1-0
+                  echo ">> $(date -u +%Y-%m-%dT%H:%M:%SZ) ipa-backup --data --online on ${POD}"
+                  kubectl -n "${NS}" exec "${POD}" -- ipa-backup --data --online
+                  NAME=$(kubectl -n "${NS}" exec "${POD}" -- bash -c \
+                    'set -o pipefail; ls -1d /var/lib/ipa/backup/ipa-data-* | sort | tail -1')
+                  NAME=$(basename "${NAME}")
+                  echo ">> newest in-pod backup: ${NAME}"
+                  kubectl -n "${NS}" exec "${POD}" -- \
+                    tar cf - -C /var/lib/ipa/backup "${NAME}" | tar xf - -C /backups
+                  test -d "/backups/${NAME}"
+                  echo ">> copied to PVC: ${NAME} ($(du -sh /backups/${NAME} | cut -f1))"
+                  # Prune: newest 7 on the PVC, newest 3 in-pod (dc1 PVC is
+                  # only 10Gi and also holds the live databases).
+                  cd /backups
+                  PRUNE=$(ls -1d ipa-data-* | sort -r | tail -n +8)
+                  if [ -n "${PRUNE}" ]; then
+                    echo ">> pruning from PVC: ${PRUNE}"
+                    echo "${PRUNE}" | xargs rm -rf
+                  fi
+                  kubectl -n "${NS}" exec "${POD}" -- sh -c \
+                    'cd /var/lib/ipa/backup && ls -1d ipa-data-* | sort -r | tail -n +4 | xargs -r rm -rf'
+                  echo ">> backup done: ${NAME}"
+              resources:
+                requests: {cpu: 25m, memory: 32Mi}
+                limits: {memory: 128Mi}
+              volumeMounts:
+                - {name: backups, mountPath: /backups}
+          volumes:
+            - name: backups
+              persistentVolumeClaim:
+                claimName: freeipa-backups

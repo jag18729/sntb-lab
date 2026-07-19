@@ -1,0 +1,12 @@
+# FreeIPA backup subsystem (phase 5): applied to the homelab cluster only,
+# separately from the freeipa overlays (`make hl-backup-deploy`). The dc1
+# StatefulSet it backs up is deployed by identity/freeipa/overlays/homelab.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: identity
+
+resources:
+  - pvc.yaml
+  - rbac.yaml
+  - cronjob-backup.yaml

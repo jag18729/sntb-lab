@@ -1,0 +1,39 @@
+# Least-privilege identity for the backup CronJob: it only needs to exec into
+# the dc1 pod (ipa-backup runs in-pod; online LDAP backup authenticates via
+# ldapi root autobind, so no Directory Manager password crosses this boundary).
+# Scope is the identity namespace only.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: freeipa-backup
+  labels:
+    app.kubernetes.io/name: freeipa-backup
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: freeipa-backup
+  labels:
+    app.kubernetes.io/name: freeipa-backup
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list]
+  - apiGroups: [""]
+    resources: [pods/exec]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: freeipa-backup
+  labels:
+    app.kubernetes.io/name: freeipa-backup
+subjects:
+  - kind: ServiceAccount
+    name: freeipa-backup
+    namespace: identity
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: freeipa-backup

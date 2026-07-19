@@ -204,3 +204,60 @@ ddi-status:
 
 ddi-logs:
 	$(DDI_COMPOSE) logs -f
+
+# ---- FreeIPA backup (homelab, phase 5 backup gate; see ADR-0010) ----
+# Nightly CronJob execs ipa-backup inside dc1 and copies the result to the
+# dedicated freeipa-backups PVC; hl-backup-pull brings the newest one to the
+# workstation. Image matches the cluster kubectl minor and is arm64-capable
+# with a shell + tar (verified 2026-07-19; rancher/kubectl has no shell).
+BACKUP_DIR   := identity/freeipa/backup
+BACKUP_IMAGE := alpine/k8s:1.34.4
+BACKUP_DEST  := $(HOME)/sntb-backups
+
+# One-shot helper pod mounting the backups PVC read-only; $(1) is the sh -c
+# command it runs (must not contain double quotes or commas).
+define BACKUP_HELPER_POD
+{"apiVersion":"v1","spec":{"restartPolicy":"Never","containers":[{"name":"helper","image":"$(BACKUP_IMAGE)","command":["sh","-c","$(1)"],"stdin":true,"resources":{"requests":{"cpu":"25m","memory":"32Mi"},"limits":{"memory":"128Mi"}},"volumeMounts":[{"name":"backups","mountPath":"/backups","readOnly":true}]}],"volumes":[{"name":"backups","persistentVolumeClaim":{"claimName":"freeipa-backups"}}]}}
+endef
+
+.PHONY: hl-backup-deploy hl-backup-run hl-backup-list hl-backup-pull
+
+## apply the backup subsystem (PVC, RBAC, CronJob) to the homelab cluster
+hl-backup-deploy:
+	kustomize build $(BACKUP_DIR) | $(KUBECTL_HL) apply -f -
+
+## backup now: one-off job from the CronJob, poll to completion, print logs
+hl-backup-run:
+	@set -e; JOB=freeipa-backup-manual-$$(date +%s); \
+	$(KUBECTL_HL) -n $(NAMESPACE) create job --from=cronjob/freeipa-backup $$JOB; \
+	echo ">> waiting for job/$$JOB (up to 30 min, matches activeDeadlineSeconds)"; \
+	STATE=""; \
+	for i in $$(seq 1 180); do \
+		STATE=$$($(KUBECTL_HL) -n $(NAMESPACE) get job $$JOB \
+			-o jsonpath='{.status.conditions[?(@.status=="True")].type}' || true); \
+		case "$$STATE" in *Complete*|*Failed*) break;; esac; \
+		sleep 10; \
+	done; \
+	$(KUBECTL_HL) -n $(NAMESPACE) logs job/$$JOB --tail=100 || true; \
+	case "$$STATE" in \
+		*Complete*) echo ">> job $$JOB complete";; \
+		*) echo ">> job $$JOB FAILED (state: $${STATE:-timeout})"; exit 1;; \
+	esac
+
+## list backups currently on the freeipa-backups PVC
+hl-backup-list:
+	$(KUBECTL_HL) -n $(NAMESPACE) run freeipa-backup-ls-$$$$ --rm -i \
+		--restart=Never --quiet --image=$(BACKUP_IMAGE) \
+		--overrides='$(call BACKUP_HELPER_POD,ls -lht /backups)'
+
+## pull the newest backup off the PVC into $(BACKUP_DEST) as a tarball
+hl-backup-pull:
+	@set -e; mkdir -p $(BACKUP_DEST); \
+	OUT=$(BACKUP_DEST)/ipa-backup-$$(date +%Y%m%d-%H%M%S).tar; \
+	if ! $(KUBECTL_HL) -n $(NAMESPACE) run freeipa-backup-pull-$$$$ --rm -i \
+		--restart=Never --quiet --image=$(BACKUP_IMAGE) \
+		--overrides='$(call BACKUP_HELPER_POD,set -e; cd /backups; ls -1d ipa-data-* >/dev/null; tar cf - $$(ls -1d ipa-data-* | sort | tail -1))' \
+		> $$OUT || ! tar tf $$OUT >/dev/null; then \
+		rm -f $$OUT; echo ">> pull failed, removed partial $$OUT"; exit 1; \
+	fi; \
+	echo ">> pulled $$OUT ($$(du -h $$OUT | cut -f1), $$(tar tf $$OUT | wc -l) members)"

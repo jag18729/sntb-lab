@@ -1,0 +1,15 @@
+# Dedicated backup PVC, separate from the dc1 data PVC so a corrupted or
+# deleted data volume does not take the backups with it. Both still live on
+# the same pi2 NVMe (local-path); true off-site shipping is future work, the
+# workstation-side copy is `make hl-backup-pull` (see ADR-0010).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: freeipa-backups
+  labels:
+    app.kubernetes.io/name: freeipa-backup
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: local-path
+  resources:
+    requests: {storage: 5Gi}
