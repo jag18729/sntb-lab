@@ -108,11 +108,14 @@ lab naming, site-b.us stays a Cloudflare-only public concern).
       to IPA per ADR-0004. Domain search list still TODO on UDM DHCP.
 - [x] Storage: explicit `local-path` on the NVMe root; `ipa-backup` CronJob
       is the phase-5 gate (mandatory before real enrollments, single DC).
+      **Gate CLEARED 2026-07-20** (phase 5 backups + monitoring below): real
+      host enrollment is now unblocked.
 - [x] Directory: greenfield, built by `scripts/phase3-identity.sh`
       (idempotent; allow_all disabled, HBAC/sudo verified via hbactest).
 - [ ] Enroll the real lab hosts one at a time (pi0/pi1/pi3 as clients); keep a
       local break-glass account with a vaulted password on each host.
-      Per-zone PA-220 rules (88/389/443/464/636) checked per host.
+      Per-zone PA-220 rules (88/389/443/464/636) checked per host. Unblocked
+      2026-07-20 now the phase-5 backup gate is cleared.
 - [ ] dc2 on the second node when it exists (overlay already ships it at
       `replicas: 0`; force the DNA chunk claim right after the replica join).
 - [ ] Later (phase 4.5, optional): third DC at the Site-B site over the
@@ -120,10 +123,22 @@ lab naming, site-b.us stays a Cloudflare-only public concern).
 
 ## Phase 5. Operations hardening & future integrations
 
-- [ ] Backups: CronJob running `ipa-backup --data --online` on dc1, shipped off-PVC;
-      restore drill documented and rehearsed once.
-- [ ] Monitoring: `ipa-healthcheck` on a schedule; replication-lag and cert-expiry
-      alerts (certmonger auto-renews, but watch it).
+- [x] Backups (2026-07-20): CronJob `freeipa-backup` runs `ipa-backup --data
+      --online` on dc1 nightly, copies the result to a dedicated
+      `freeipa-backups` PVC, `make hl-backup-pull` brings the newest to the
+      workstation. Restore drill rehearsed and rollback PROVEN (marker user
+      gone, user count restored). See
+      [ADR-0010](decisions/0010-backup-restore-healthcheck.md) and the
+      [backup-restore runbook](runbooks/backup-restore.md). LIMIT: the backups
+      PVC is `local-path` on the same pi2 NVMe as the data PVC, so this is not
+      true off-site yet; the manual workstation pull is the only separate-media
+      copy, and a scheduled off-site push is still to build.
+- [x] Monitoring (2026-07-20): CronJob `freeipa-healthcheck` runs
+      `ipa-healthcheck --output-type json --all` every 6h, fails only on
+      ERROR/CRITICAL. Single-DC baseline 286 SUCCESS / 13 WARNING (benign, see
+      the runbook) / 0 ERROR / 0 CRITICAL. Replication-lag alerting waits for
+      dc2; certmonger
+      cert-expiry watch still on the list.
 - [ ] Secrets management for GitOps: SOPS + age (repo currently expects the admin
       secret created out-of-band, which is fine pre-GitOps).
 - [ ] TLS: decide whether lab services trust the IPA CA (distribute the CA cert)

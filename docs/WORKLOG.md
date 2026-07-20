@@ -1,5 +1,79 @@
 # Worklog
 
+## 2026-07-20. Phase 5 backup gate: scheduled backup, proven restore, healthcheck
+
+The phase-5 backup gate is cleared. dc1 now has a nightly backup, a rehearsed
+restore with rollback proven, and scheduled health monitoring. Real host
+enrollment is unblocked. See
+[ADR-0010](decisions/0010-backup-restore-healthcheck.md) and the
+[backup-restore runbook](runbooks/backup-restore.md).
+
+### What was built
+
+- **Backup subsystem** (commit b7bbff8), `identity/freeipa/backup/`: a dedicated
+  `freeipa-backups` PVC (5Gi, local-path), a scoped ServiceAccount + Role
+  (pods/exec on ns identity only), and CronJob `freeipa-backup` (`30 3 * * *`).
+  The pod execs `ipa-backup --data --online` in dc1, streams the newest
+  `ipa-data-*` onto the backups PVC, and prunes to newest 7 on the PVC / newest
+  3 in-pod. Finding confirmed in-pod: ipa-backup 4.13.1 has no `--password`
+  flag; the online backup binds over ldapi with root autobind, so no secret is
+  mounted. Image `alpine/k8s:1.34.4` (multi-arch, ships bash + tar + jq);
+  rancher/kubectl was rejected for having no shell.
+- **Healthcheck monitoring** (commit b8ca347), same dir/SA: CronJob
+  `freeipa-healthcheck` (`15 */6 * * *`) execs `ipa-healthcheck --output-type
+  json --all`, writes the report to `/backups/health/` (newest 30), and fails
+  only on ERROR/CRITICAL (WARNING passes). Single-DC baseline: 286 SUCCESS / 13
+  WARNING / 0 ERROR / 0 CRITICAL. The 13 WARNINGs are expected and benign (12x
+  ipahealthcheck.ipa.idns IPADNSSystemRecordsCheck for the SRV/URI/ipa-ca
+  records a second DC would add, 1x ipahealthcheck.meta.core MetaCheck); the
+  runbook says so, so nobody chases them.
+- Makefile targets `hl-backup-deploy/-run/-list/-pull` and
+  `hl-health-run/-status`.
+
+### Restore drill (rollback proven, and the gotcha that nearly hid it)
+
+Pre-state: 4 users, 4 HBAC rules, kinit admin OK. Created marker user
+`drilluser1` (count 4 to 5) after the backup was taken, so a correct restore of
+that backup must remove it.
+
+- **`ipa-restore --data --online` reported success (exit 0) but did NOT roll
+  back.** `drilluser1` survived and the count stayed 5. The online data restore
+  claims success without actually replacing userRoot on the running 389-DS.
+- **Plain `ipa-restore --data` DID roll back.** It restarts Directory Server
+  mid-restore and disables replication (both expected on a single DC). After it,
+  `ipa user-show drilluser1` returned not-found, user count back to 4, HBAC
+  still 4, dc1 1/1 Ready and serving. Rollback demonstrated end to end.
+
+So the canonical restore command is
+`ipa-restore --data --password=<DM> --unattended <backup>`, with **no**
+`--online`. This is at the top of the runbook and in the ADR consequences. The
+DM password equals the value of Secret `freeipa-passwords` (`make
+hl-show-password`); the backup needs no password, only restore does. The
+disruptive restore exec is human-gated: the automation permission classifier
+blocks it for unattended agents, which is the correct posture for a destructive
+op on the live DC.
+
+### Off-PVC limit (recorded so it is not mistaken for off-site)
+
+"Off-PVC" here means a separate `freeipa-backups` PVC plus a manual
+`hl-backup-pull` to `~/sntb-backups/`. Both PVCs are local-path on the SAME pi2
+NVMe, so this survives a bad restore or an accidental PVC delete but NOT
+physical loss of the NVMe. The workstation pull is the only separate-media copy
+today; a scheduled off-site push is still to build.
+
+### Two Makefile bugs found and fixed
+
+- **`hl-backup-pull` corrupted the binary** (commit efce960): `kubectl run -i`
+  attaches over a WebSocket that re-encodes raw bytes as UTF-8 and mangled the
+  tar. Fixed by base64-encoding the stream in-pod and decoding on the
+  workstation, keeping it ASCII across the attach.
+- **`hl-health-status` raced the helper pod** (commit dd0354c): it fed its jq
+  script into a short-lived pod over stdin (`sh -s`); the non-tty attach raced
+  the fast-exiting pod, so kubectl timed out and streamed nothing. Fixed by
+  embedding the command in the pod spec (like `hl-backup-list`) to cat the raw
+  JSON out and running jq on the workstation, which also sidesteps the
+  no-comma/no-quote constraint of the helper-pod overrides JSON.
+
 ## 2026-07-17. Phase 4: dc1 LIVE on pi2 (production tier) + Bug 7
 
 **dc1.ipa.sntb.lab is serving at 192.168.50.60** from pi2's existing K3s

@@ -62,9 +62,13 @@ repo goes GitOps (phase 5). **Never commit it.**
 ## Storage
 
 10 Gi PVC per DC (default StorageClass: `local-path` on k3d/k3s). IPA data is
-small. The CA and 389-DS changelogs grow slowly. Backup story (phase 5):
-`ipa-backup` CronJob to an off-cluster copy. PVC snapshots alone are not a
-supported IPA backup.
+small. The CA and 389-DS changelogs grow slowly. PVC snapshots alone are not a
+supported IPA backup. Backups are built (2026-07-20): the `freeipa-backup`
+CronJob runs `ipa-backup --data --online` in dc1 and copies the result to a
+dedicated `freeipa-backups` PVC, with a manual pull to the workstation. The
+restore is proven and the single-NVMe limit is documented. See
+[ADR-0010](../decisions/0010-backup-restore-healthcheck.md) and the
+[backup-restore runbook](../runbooks/backup-restore.md).
 
 ## What is deliberately not here
 

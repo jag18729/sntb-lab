@@ -6,6 +6,11 @@ One page for the cross-subsystem view. Per-subsystem detail lives in
 exist and have been verified are drawn here; wishful arrows are listed
 separately under candidates.
 
+Operational hardening for identity (scheduled backup, proven restore, and
+`ipa-healthcheck` monitoring on dc1) is in
+[ADR-0010](../decisions/0010-backup-restore-healthcheck.md) and the
+[backup-restore runbook](../runbooks/backup-restore.md).
+
 ## The two hosts
 
 ```
