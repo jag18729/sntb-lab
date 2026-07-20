@@ -254,13 +254,16 @@ hl-backup-list:
 		--overrides='$(call BACKUP_HELPER_POD,ls -lht /backups)'
 
 ## pull the newest backup off the PVC into $(BACKUP_DEST) as a tarball
+# The helper base64-encodes the tar and the workstation decodes it. kubectl
+# run -i attaches over a WebSocket that re-encodes raw binary as UTF-8 and
+# corrupts it; base64 keeps the stream ASCII so it survives the attach intact.
 hl-backup-pull:
 	@set -e; mkdir -p $(BACKUP_DEST); \
 	OUT=$(BACKUP_DEST)/ipa-backup-$$(date +%Y%m%d-%H%M%S).tar; \
 	if ! $(KUBECTL_HL) -n $(NAMESPACE) run freeipa-backup-pull-$$$$ --rm -i \
 		--restart=Never --quiet --image=$(BACKUP_IMAGE) \
-		--overrides='$(call BACKUP_HELPER_POD,set -e; cd /backups; ls -1d ipa-data-* >/dev/null; tar cf - $$(ls -1d ipa-data-* | sort | tail -1))' \
-		> $$OUT || ! tar tf $$OUT >/dev/null; then \
+		--overrides='$(call BACKUP_HELPER_POD,set -e; cd /backups; ls -1d ipa-data-* >/dev/null; tar cf - $$(ls -1d ipa-data-* | sort | tail -1) | base64)' \
+		| base64 -d > $$OUT || ! tar tf $$OUT >/dev/null; then \
 		rm -f $$OUT; echo ">> pull failed, removed partial $$OUT"; exit 1; \
 	fi; \
 	echo ">> pulled $$OUT ($$(du -h $$OUT | cut -f1), $$(tar tf $$OUT | wc -l) members)"
