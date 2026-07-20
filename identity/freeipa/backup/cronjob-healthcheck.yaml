@@ -1,0 +1,88 @@
+# Scheduled ipa-healthcheck of the dc1 FreeIPA server (phase 5 monitoring).
+#
+# Runs every 6 hours, offset from the 03:30 backup. The report JSON is kept
+# on the freeipa-backups PVC under /backups/health/ (newest 30). Severity
+# gate: WARNING is logged but passes (expected on a single-DC topology,
+# some replication checks warn); ERROR or CRITICAL fails the job.
+#
+# ipa-healthcheck itself exits non-zero whenever any check is not SUCCESS,
+# so the script captures the report first and judges severity itself.
+# Binary verified in-pod 2026-07-19: /usr/bin/ipa-healthcheck, supports
+# --output-type json and --all (pass --all so the report always contains
+# every check, not only failures).
+#
+# Same ServiceAccount and RBAC as the backup CronJob (rbac.yaml): it only
+# needs pods/exec on the identity namespace.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: freeipa-healthcheck
+  labels:
+    app.kubernetes.io/name: freeipa-healthcheck
+spec:
+  schedule: "15 */6 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  startingDeadlineSeconds: 600
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 900
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: freeipa-healthcheck
+        spec:
+          serviceAccountName: freeipa-backup
+          restartPolicy: Never
+          containers:
+            - name: healthcheck
+              image: alpine/k8s:1.34.4
+              command: [/bin/bash, -c]
+              args:
+                - |
+                  set -euo pipefail
+                  NS=identity
+                  POD=freeipa-dc1-0
+                  TS=$(date -u +%Y%m%d-%H%M%S)
+                  OUT=/backups/health/health-${TS}.json
+                  mkdir -p /backups/health
+                  echo ">> $(date -u +%Y-%m-%dT%H:%M:%SZ) ipa-healthcheck on ${POD}"
+                  # || true: a non-SUCCESS check makes ipa-healthcheck itself
+                  # exit non-zero; we still want the report. A failed exec
+                  # (pod missing) leaves invalid JSON and fails just below.
+                  kubectl -n "${NS}" exec "${POD}" -- \
+                    ipa-healthcheck --output-type json --all > "${OUT}" || true
+                  jq -e 'type == "array"' "${OUT}" >/dev/null || {
+                    echo ">> no valid healthcheck report captured:"
+                    cat "${OUT}"
+                    exit 1
+                  }
+                  TOTAL=$(jq length "${OUT}")
+                  WARN=$(jq '[.[] | select(.result == "WARNING")] | length' "${OUT}")
+                  BAD=$(jq '[.[] | select(.result == "ERROR" or .result == "CRITICAL")] | length' "${OUT}")
+                  echo ">> ${TOTAL} checks: ${WARN} warning, ${BAD} error/critical (${OUT})"
+                  if [ "${WARN}" != "0" ]; then
+                    echo ">> warnings (pass, logged):"
+                    jq -r '.[] | select(.result == "WARNING") | .result + " " + .source + " " + .check' "${OUT}"
+                  fi
+                  # Prune before the verdict so failing runs cannot pile
+                  # reports up past the cap.
+                  cd /backups/health
+                  ls -1 health-*.json | sort -r | tail -n +31 | xargs -r rm -f
+                  if [ "${BAD}" != "0" ]; then
+                    echo ">> failing checks:"
+                    jq -r '.[] | select(.result == "ERROR" or .result == "CRITICAL") | .result + " " + .source + " " + .check' "${OUT}"
+                    exit 1
+                  fi
+                  echo ">> healthcheck OK"
+              resources:
+                requests: {cpu: 25m, memory: 32Mi}
+                limits: {memory: 128Mi}
+              volumeMounts:
+                - {name: backups, mountPath: /backups}
+          volumes:
+            - name: backups
+              persistentVolumeClaim:
+                claimName: freeipa-backups

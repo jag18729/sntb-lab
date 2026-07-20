@@ -205,11 +205,13 @@ ddi-status:
 ddi-logs:
 	$(DDI_COMPOSE) logs -f
 
-# ---- FreeIPA backup (homelab, phase 5 backup gate; see ADR-0010) ----
+# ---- FreeIPA backup + healthcheck (homelab, phase 5 gate; see ADR-0010) ----
 # Nightly CronJob execs ipa-backup inside dc1 and copies the result to the
 # dedicated freeipa-backups PVC; hl-backup-pull brings the newest one to the
-# workstation. Image matches the cluster kubectl minor and is arm64-capable
-# with a shell + tar (verified 2026-07-19; rancher/kubectl has no shell).
+# workstation. A second CronJob runs ipa-healthcheck every 6 hours and keeps
+# reports under /backups/health on the same PVC. Image matches the cluster
+# kubectl minor and is arm64-capable with a shell + tar + jq (verified
+# 2026-07-19; rancher/kubectl has no shell).
 BACKUP_DIR   := identity/freeipa/backup
 BACKUP_IMAGE := alpine/k8s:1.34.4
 BACKUP_DEST  := $(HOME)/sntb-backups
@@ -220,7 +222,8 @@ define BACKUP_HELPER_POD
 {"apiVersion":"v1","spec":{"restartPolicy":"Never","containers":[{"name":"helper","image":"$(BACKUP_IMAGE)","command":["sh","-c","$(1)"],"stdin":true,"resources":{"requests":{"cpu":"25m","memory":"32Mi"},"limits":{"memory":"128Mi"}},"volumeMounts":[{"name":"backups","mountPath":"/backups","readOnly":true}]}],"volumes":[{"name":"backups","persistentVolumeClaim":{"claimName":"freeipa-backups"}}]}}
 endef
 
-.PHONY: hl-backup-deploy hl-backup-run hl-backup-list hl-backup-pull
+.PHONY: hl-backup-deploy hl-backup-run hl-backup-list hl-backup-pull \
+	hl-health-run hl-health-status
 
 ## apply the backup subsystem (PVC, RBAC, CronJob) to the homelab cluster
 hl-backup-deploy:
@@ -261,3 +264,38 @@ hl-backup-pull:
 		rm -f $$OUT; echo ">> pull failed, removed partial $$OUT"; exit 1; \
 	fi; \
 	echo ">> pulled $$OUT ($$(du -h $$OUT | cut -f1), $$(tar tf $$OUT | wc -l) members)"
+
+## healthcheck now: one-off job from the freeipa-healthcheck CronJob, poll, print logs
+hl-health-run:
+	@set -e; JOB=freeipa-healthcheck-manual-$$(date +%s); \
+	$(KUBECTL_HL) -n $(NAMESPACE) create job --from=cronjob/freeipa-healthcheck $$JOB; \
+	echo ">> waiting for job/$$JOB (up to 15 min, matches activeDeadlineSeconds)"; \
+	STATE=""; \
+	for i in $$(seq 1 90); do \
+		STATE=$$($(KUBECTL_HL) -n $(NAMESPACE) get job $$JOB \
+			-o jsonpath='{.status.conditions[?(@.status=="True")].type}' || true); \
+		case "$$STATE" in *Complete*|*Failed*) break;; esac; \
+		sleep 10; \
+	done; \
+	$(KUBECTL_HL) -n $(NAMESPACE) logs job/$$JOB --tail=100 || true; \
+	case "$$STATE" in \
+		*Complete*) echo ">> job $$JOB complete";; \
+		*) echo ">> job $$JOB FAILED (state: $${STATE:-timeout})"; exit 1;; \
+	esac
+
+## summarize the newest health report on the PVC (result counts + non-SUCCESS checks)
+# The script is fed over stdin (sh -s) because the jq filters need quoting
+# that the single-line --overrides JSON cannot carry cleanly.
+hl-health-status:
+	@printf '%s\n' \
+		'set -e' \
+		'cd /backups/health' \
+		'F=$$(ls -1 health-*.json | sort | tail -1)' \
+		'echo "newest report: $$F"' \
+		'echo "totals by result:"' \
+		'jq -r ".[].result" "$$F" | sort | uniq -c' \
+		'echo "non-SUCCESS checks (WARNING passes the gate, ERROR/CRITICAL fail it):"' \
+		'jq -r ".[] | select(.result != \"SUCCESS\") | .result + \" \" + .source + \" \" + .check" "$$F"' \
+	| $(KUBECTL_HL) -n $(NAMESPACE) run freeipa-health-status-$$$$ --rm -i \
+		--restart=Never --quiet --image=$(BACKUP_IMAGE) \
+		--overrides='$(call BACKUP_HELPER_POD,sh -s)'

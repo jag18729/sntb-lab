@@ -1,7 +1,8 @@
-# Least-privilege identity for the backup CronJob: it only needs to exec into
-# the dc1 pod (ipa-backup runs in-pod; online LDAP backup authenticates via
-# ldapi root autobind, so no Directory Manager password crosses this boundary).
-# Scope is the identity namespace only.
+# Least-privilege identity shared by the backup and healthcheck CronJobs:
+# both only need to exec into the dc1 pod (ipa-backup and ipa-healthcheck run
+# in-pod; the online LDAP backup authenticates via ldapi root autobind, so no
+# Directory Manager password crosses this boundary). Scope is the identity
+# namespace only.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
