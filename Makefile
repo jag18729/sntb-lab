@@ -287,18 +287,21 @@ hl-health-run:
 	esac
 
 ## summarize the newest health report on the PVC (result counts + non-SUCCESS checks)
-# The script is fed over stdin (sh -s) because the jq filters need quoting
-# that the single-line --overrides JSON cannot carry cleanly.
+# A helper pod (command in the pod spec, no stdin attach) cats the newest health
+# JSON to the workstation, first line the report name; jq runs locally where the
+# quoting is unconstrained. An earlier sh -s design piped the jq script into the
+# pod over stdin, but the interactive attach raced the fast-exiting pod: kubectl
+# returned "timed out waiting for the condition" and streamed nothing. Emitting
+# from the pod spec (like hl-backup-list) sidesteps both the race and the
+# no-comma/no-double-quote limit on the --overrides command string.
 hl-health-status:
-	@printf '%s\n' \
-		'set -e' \
-		'cd /backups/health' \
-		'F=$$(ls -1 health-*.json | sort | tail -1)' \
-		'echo "newest report: $$F"' \
-		'echo "totals by result:"' \
-		'jq -r ".[].result" "$$F" | sort | uniq -c' \
-		'echo "non-SUCCESS checks (WARNING passes the gate, ERROR/CRITICAL fail it):"' \
-		'jq -r ".[] | select(.result != \"SUCCESS\") | .result + \" \" + .source + \" \" + .check" "$$F"' \
-	| $(KUBECTL_HL) -n $(NAMESPACE) run freeipa-health-status-$$$$ --rm -i \
+	@set -e; \
+	TMP=$$(mktemp); trap 'rm -f $$TMP' EXIT; \
+	$(KUBECTL_HL) -n $(NAMESPACE) run freeipa-health-status-$$$$ --rm -i \
 		--restart=Never --quiet --image=$(BACKUP_IMAGE) \
-		--overrides='$(call BACKUP_HELPER_POD,sh -s)'
+		--overrides='$(call BACKUP_HELPER_POD,cd /backups/health; F=$$(ls -1 health-*.json | sort | tail -1); echo $$F; cat $$F)' > $$TMP; \
+	echo "newest report: $$(head -1 $$TMP)"; \
+	echo "totals by result:"; \
+	tail -n +2 $$TMP | jq -r '.[].result' | sort | uniq -c; \
+	echo "non-SUCCESS checks (WARNING passes the gate, ERROR/CRITICAL fail it):"; \
+	tail -n +2 $$TMP | jq -r '.[] | select(.result != "SUCCESS") | .result + " " + .source + " " + .check'
