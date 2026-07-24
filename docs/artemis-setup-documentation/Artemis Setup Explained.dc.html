@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <link rel="stylesheet" href="_ds/modernist-907e66d6-0c1f-4da6-b3dd-4bedae6e2f16/styles.css">
+  <script src="_ds/modernist-907e66d6-0c1f-4da6-b3dd-4bedae6e2f16/_ds_bundle.js"></script>
+  <style>
+    body { margin: 0; background: var(--color-bg); color: var(--color-text); font-family: var(--font-body); }
+    a { color: var(--color-accent-700); text-decoration: none; border-bottom: 1px solid var(--color-accent-300); }
+    a:hover { color: var(--color-accent); border-bottom-color: var(--color-accent); }
+    .mermaid { font-family: var(--font-body); }
+    .mermaid svg { max-width: 100%; }
+  </style>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({
+      startOnLoad: false, theme: 'base', securityLevel: 'loose',
+      flowchart: { curve: 'linear', htmlLabels: false, wrappingWidth: 320 },
+      themeVariables: {
+        fontFamily: 'Archivo, sans-serif', fontSize: '14px',
+        primaryColor: '#ffffff', primaryTextColor: '#201e1d', primaryBorderColor: '#201e1d',
+        lineColor: '#201e1d', secondaryColor: '#f3f2f2', tertiaryColor: '#faf9f9',
+        clusterBkg: '#f3f2f2', clusterBorder: '#201e1d', edgeLabelBackground: '#f3f2f2',
+        actorBorder: '#201e1d', actorBkg: '#ffffff', signalColor: '#201e1d', signalTextColor: '#201e1d',
+        noteBkgColor: '#fbded9', noteBorderColor: '#ec3013', noteTextColor: '#201e1d',
+        activationBorderColor: '#ec3013', activationBkgColor: '#fbded9',
+        labelBoxBkgColor: '#f3f2f2', labelBoxBorderColor: '#201e1d',
+        // Text roles that base-theme derives (and can render light on light);
+        // pin them to the dark ink so every label has contrast.
+        nodeTextColor: '#201e1d', titleColor: '#201e1d', tertiaryTextColor: '#201e1d',
+        secondaryTextColor: '#201e1d', edgeLabelColor: '#201e1d', labelColor: '#201e1d',
+        classText: '#201e1d', labelTextColor: '#201e1d', loopTextColor: '#201e1d',
+        actorTextColor: '#201e1d', stateLabelColor: '#201e1d', textColor: '#201e1d'
+      },
+      // Every diagram background here is light (white nodes, #f3f2f2 clusters,
+      // #fbded9 notes), so forcing all label text to the dark ink guarantees
+      // contrast regardless of how mermaid's base theme derives each role.
+      themeCSS: '.node rect,.actor,.cluster rect,rect.note{rx:0;ry:0} .edgeLabel{font-size:12px}'
+        + ' .nodeLabel,.edgeLabel,.cluster-label,.cluster-label text,.labelText,.loopText,.stateLabel,.titleText{fill:#201e1d !important;color:#201e1d !important}'
+        + ' .node text,.node tspan,text.actor,text.actor tspan,.messageText,.noteText,.noteText tspan,.sequenceNumber,.state-title,.stateGroup text{fill:#201e1d !important}'
+        + ' .edgeLabel .label,.edgeLabel foreignObject div,.nodeLabel span,.cluster-label span{color:#201e1d !important}'
+    });
+    window.__mermaid = mermaid;
+  </script>
+</helmet>
+<div style="max-width: 1080px; margin: 0 auto; padding: 0 40px 96px 40px">
+  <header style="display: flex; align-items: baseline; justify-content: space-between; gap: 24px; padding: 28px 0; border-bottom: 2px solid var(--color-divider)">
+    <div style="font-family: var(--font-heading); font-weight: 700; letter-spacing: 0.06em; font-size: 15px">SNTB / MESSAGING</div>
+    <div style="display: flex; gap: 8px">
+      <span class="tag tag-accent">ARTEMIS 2.55.0</span>
+      <span class="tag tag-outline">K3S · PI2</span>
+      <span class="tag tag-outline">JULY 2026</span>
+    </div>
+  </header>
+
+  <section style="padding: 56px 0 48px 0">
+    <h1 style="font-family: var(--font-heading); font-size: 60px; line-height: 1.02; margin: 0 0 20px 0; letter-spacing: -0.01em; text-wrap: pretty">Artemis, from zero:<br>the SNTB message broker</h1>
+    <p style="font-size: 18px; line-height: 1.6; max-width: 720px; margin: 0 0 12px 0">A walkthrough of how Apache ActiveMQ Artemis is built, deployed, and wired into the Space Network Test Bed &mdash; written for two readers at once: someone new to Kubernetes and message brokers, and a network engineer who wants the exact ports, flows, and failure modes. Every diagram below also lives as copy-pasteable Mermaid source in <a href="docs/artemis-diagrams.md">docs/artemis-diagrams.md</a>.</p>
+    <p style="font-size: 15px; color: var(--color-neutral-700); max-width: 720px; margin: 0">Source of truth: <a href="https://github.com/jag18729/sntb">github.com/jag18729/sntb</a> &mdash; messaging/artemis, docs/architecture/messaging.md, ADR-0007, ADR-0008.</p>
+    <nav style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; background: var(--color-divider); border: 2px solid var(--color-divider); margin-top: 40px">
+      <a href="#s1" style="background: var(--color-bg); padding: 14px 16px; border-bottom: none; font-size: 14px"><strong style="color: var(--color-accent)">01</strong>&ensp;The big picture</a>
+      <a href="#s2" style="background: var(--color-bg); padding: 14px 16px; border-bottom: none; font-size: 14px"><strong style="color: var(--color-accent)">02</strong>&ensp;Setup, start to finish</a>
+      <a href="#s3" style="background: var(--color-bg); padding: 14px 16px; border-bottom: none; font-size: 14px"><strong style="color: var(--color-accent)">03</strong>&ensp;Kubernetes topology</a>
+      <a href="#s4" style="background: var(--color-bg); padding: 14px 16px; border-bottom: none; font-size: 14px"><strong style="color: var(--color-accent)">04</strong>&ensp;First boot vs restart</a>
+      <a href="#s5" style="background: var(--color-bg); padding: 14px 16px; border-bottom: none; font-size: 14px"><strong style="color: var(--color-accent)">05</strong>&ensp;Message flow</a>
+      <a href="#s6" style="background: var(--color-bg); padding: 14px 16px; border-bottom: none; font-size: 14px"><strong style="color: var(--color-accent)">06</strong>&ensp;Telemetry bridge</a>
+      <a href="#s7" style="background: var(--color-bg); padding: 14px 16px; border-bottom: none; font-size: 14px"><strong style="color: var(--color-accent)">07</strong>&ensp;STOMP from containerlab</a>
+      <a href="#s8" style="background: var(--color-bg); padding: 14px 16px; border-bottom: none; font-size: 14px"><strong style="color: var(--color-accent)">08</strong>&ensp;Secrets &amp; rotation</a>
+      <a href="#s9" style="background: var(--color-bg); padding: 14px 16px; border-bottom: none; font-size: 14px"><strong style="color: var(--color-accent)">09</strong>&ensp;Backups &amp; the drill</a>
+      <a href="#s10" style="background: var(--color-bg); padding: 14px 16px; border-bottom: none; font-size: 14px"><strong style="color: var(--color-accent)">10</strong>&ensp;On your RKE2 stack</a>
+      <a href="#s11" style="background: var(--color-bg); padding: 14px 16px; border-bottom: none; font-size: 14px"><strong style="color: var(--color-accent)">11</strong>&ensp;Pitfalls checklist</a>
+      <a href="#s12" style="background: var(--color-bg); padding: 14px 16px; border-bottom: none; font-size: 14px"><strong style="color: var(--color-accent)">12</strong>&ensp;Glossary</a>
+    </nav>
+  </section>
+
+  <section id="s1" style="padding: 48px 0 56px 0; border-top: 2px solid var(--color-divider)">
+    <div style="font-family: var(--font-heading); font-weight: 700; font-size: 13px; letter-spacing: 0.12em; color: var(--color-accent); margin-bottom: 10px">01 &mdash; THE BIG PICTURE</div>
+    <h2 style="font-family: var(--font-heading); font-size: 34px; margin: 0 0 16px 0">Where Artemis sits in the lab</h2>
+    <p style="font-size: 16px; line-height: 1.65; max-width: 720px; margin: 0 0 16px 0">SNTB runs across two physical hosts. A <strong>ThinkStation</strong> carries the network lab (containerlab with two Nokia SR Linux routers) and the shadow DNS/DHCP/IPAM stack. A <strong>Raspberry Pi (pi2)</strong> runs a K3s Kubernetes cluster hosting the two long-lived services: FreeIPA (identity) and Artemis (messaging). Artemis is the lab&rsquo;s central post office &mdash; anything that wants to publish or consume events talks to it.</p>
+    <sc-if value="{{ beginnerMode }}" hint-placeholder-val="{{ true }}">
+      <div style="background: var(--color-accent-100); color: var(--color-accent-900); padding: 18px 22px; max-width: 720px; margin: 0 0 24px 0">
+        <div style="font-family: var(--font-heading); font-weight: 700; font-size: 12px; letter-spacing: 0.1em; margin-bottom: 6px">IN PLAIN ENGLISH</div>
+        <div style="font-size: 15px; line-height: 1.6">A message broker is a middleman: producers hand it messages, it holds or routes them, and consumers pick them up. Decoupling the two sides means a router can publish telemetry even if nothing is listening yet, and a dashboard can consume it without knowing anything about routers.</div>
+      </div>
+    </sc-if>
+    <div style="background: #ffffff; border: 2px solid var(--color-divider); padding: 24px; overflow-x: auto">
+      <pre class="mermaid" style="margin: 0">
+flowchart LR
+  ADG["AdGuard DNS on pi0 / pi1"]
+  subgraph TS["ThinkStation - WSL2, amd64"]
+    CLAB["containerlab netlab: r1, r2 - Nokia SR Linux"]
+    BR["telemetry-bridge.sh"]
+    DDI["SpatiumDDI - shadow DNS / DHCP / IPAM"]
+  end
+  subgraph PI2["pi2 sentinel-node - arm64, K3s"]
+    ART["Artemis broker - ns messaging - 192.168.50.52"]
+    IPA["FreeIPA dc1 - ns identity - 192.168.50.60"]
+  end
+  CLAB -- "1 - gNMI subscribe :57400" --> BR
+  BR -- "1 - MQTT publish :30883" --> ART
+  DDI -. "2 - reads docker socket, discovers clab containers" .-> CLAB
+  ADG -- "3 - conditional forward ipa.sntb.lab" --> IPA
+      </pre>
+    </div>
+    <p style="font-size: 14px; color: var(--color-neutral-700); max-width: 720px; margin: 12px 0 0 0">Only verified flows are drawn (numbered 1&ndash;3, matching system-integration.md). Identity is deliberately <em>not</em> integrated with messaging yet &mdash; no subsystem authenticates against FreeIPA today.</p>
+  </section>
+
+  <section id="s2" style="padding: 48px 0 56px 0; border-top: 2px solid var(--color-divider)">
+    <div style="font-family: var(--font-heading); font-weight: 700; font-size: 13px; letter-spacing: 0.12em; color: var(--color-accent); margin-bottom: 10px">02 &mdash; SETUP, START TO FINISH</div>
+    <h2 style="font-family: var(--font-heading); font-size: 34px; margin: 0 0 16px 0">Build the image, deploy, validate</h2>
+    <p style="font-size: 16px; line-height: 1.65; max-width: 720px; margin: 0 0 16px 0">The broker image is <strong>built on pi2 from the upstream binary tarball</strong>, not pulled from a registry &mdash; Docker Hub&rsquo;s official image stopped at 2.44.0 and the lab wants 2.55.0. Because K3s on pi2 uses cri-dockerd, the freshly built image is visible to the cluster immediately: no push step at all (ADR-0007).</p>
+    <sc-if value="{{ beginnerMode }}" hint-placeholder-val="{{ true }}">
+      <div style="background: var(--color-accent-100); color: var(--color-accent-900); padding: 18px 22px; max-width: 720px; margin: 0 0 24px 0">
+        <div style="font-family: var(--font-heading); font-weight: 700; font-size: 12px; letter-spacing: 0.1em; margin-bottom: 6px">IN PLAIN ENGLISH</div>
+        <div style="font-size: 15px; line-height: 1.6">Normally Kubernetes downloads container images from a registry (like an app store). Here the image is baked directly on the node that will run it, so the cluster finds it locally. That&rsquo;s why the config says <code>imagePullPolicy: IfNotPresent</code> &mdash; &ldquo;use the local copy, never go looking online.&rdquo;</div>
+      </div>
+    </sc-if>
+    <div style="background: #ffffff; border: 2px solid var(--color-divider); padding: 24px; overflow-x: auto">
+      <pre class="mermaid" style="margin: 0">
+sequenceDiagram
+  participant W as Workstation
+  participant P as pi2 docker
+  participant K as K3s API
+  participant A as pod artemis-0
+  W->>P: scp tarball + Dockerfile + docker-run.sh
+  W->>P: docker build -t sntb/artemis:2.55.0
+  Note over P: cri-dockerd shares the image store - no registry push
+  W->>K: kubectl create secret artemis-admin (out of band, never committed)
+  W->>K: kubectl apply -k messaging/artemis/overlays/homelab
+  K->>A: schedule StatefulSet artemis, 1 replica
+  A->>A: first boot - artemis create onto the empty PVC
+  A-->>K: startupProbe passes - core port 61616 accepts
+  A-->>K: readinessProbe passes - GET /console returns 200
+  W->>A: make ms-validate - ports + PV-survival drill
+      </pre>
+    </div>
+    <sc-if value="{{ showCommands }}" hint-placeholder-val="{{ true }}">
+      <pre style="background: #201e1d; color: #f3f2f2; padding: 20px 24px; margin: 24px 0 0 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; line-height: 1.7; overflow-x: auto"># 1. build (on pi2, native arm64)
+scp apache-artemis-2.55.0-bin.tar.gz Dockerfile docker-run.sh pi2:/tmp/artemis-build/
+ssh pi2 "cd /tmp/artemis-build &amp;&amp; sudo docker build -t sntb/artemis:2.55.0 ."
+
+# 2. secret (out of band - never in git)
+kubectl --context sntb-homelab -n messaging create secret generic artemis-admin \
+  --from-literal=user=admin --from-literal=password="$(openssl rand -base64 18)"
+
+# 3. deploy + verify
+kubectl --context sntb-homelab apply -k messaging/artemis/overlays/homelab
+kubectl --context sntb-homelab -n messaging get pods,pvc,svc,cronjob -o wide
+make ms-validate</pre>
+    </sc-if>
+    <p style="font-size: 14px; color: var(--color-neutral-700); max-width: 720px; margin: 12px 0 0 0">Why probe <code>/console</code> over HTTP instead of just checking the port? A TCP accept succeeds before the broker has finished booting; Hawtio only answers 200 once Artemis is actually usable. Strictly stronger signal, no credentials needed.</p>
+  </section>
+
+  <section id="s3" style="padding: 48px 0 56px 0; border-top: 2px solid var(--color-divider)">
+    <div style="font-family: var(--font-heading); font-weight: 700; font-size: 13px; letter-spacing: 0.12em; color: var(--color-accent); margin-bottom: 10px">03 &mdash; KUBERNETES TOPOLOGY</div>
+    <h2 style="font-family: var(--font-heading); font-size: 34px; margin: 0 0 16px 0">One StatefulSet, two Services, two PVCs</h2>
+    <p style="font-size: 16px; line-height: 1.65; max-width: 720px; margin: 0 0 16px 0">Everything that makes this broker <em>this</em> broker &mdash; broker.xml, users, roles, the message journal, paging &mdash; lives on a 5Gi persistent volume, not in the pod. The pod is disposable; the volume is the broker. The pod runs hardened from day one: non-root uid 1001, no privilege escalation, all capabilities dropped.</p>
+    <sc-if value="{{ beginnerMode }}" hint-placeholder-val="{{ true }}">
+      <div style="background: var(--color-accent-100); color: var(--color-accent-900); padding: 18px 22px; max-width: 720px; margin: 0 0 24px 0">
+        <div style="font-family: var(--font-heading); font-weight: 700; font-size: 12px; letter-spacing: 0.1em; margin-bottom: 6px">IN PLAIN ENGLISH</div>
+        <div style="font-size: 15px; line-height: 1.6">A <strong>StatefulSet</strong> gives a pod a stable name (artemis-0) and re-attaches the same disk (<strong>PVC</strong>) every time it restarts &mdash; like an employee who keeps the same desk and filing cabinet. A <strong>NodePort</strong> Service opens a fixed high port (30000&ndash;32767) on the node&rsquo;s real IP so machines outside the cluster can reach in.</div>
+      </div>
+    </sc-if>
+    <div style="background: #ffffff; border: 2px solid var(--color-divider); padding: 24px; overflow-x: auto">
+      <pre class="mermaid" style="margin: 0">
+flowchart TB
+  CLIENT["clients on the LAN or Tailscale - 192.168.50.52 / 100.64.0.10"]
+  subgraph NS["namespace messaging - pi2 K3s"]
+    SS["StatefulSet artemis - 1 replica"] --> POD["pod artemis-0 - uid 1001, caps dropped"]
+    POD --- PVC["PVC data-artemis-0 - 5Gi local-path - broker.xml, users, journal, paging"]
+    HSVC["Service artemis - headless - in-cluster DNS artemis-0.artemis"] --> POD
+    NSVC["Service artemis-external - NodePort 30616 / 30161 / 30672 / 30883"] --> POD
+    CRON["CronJob artemis-backup - daily 03:00"] -.->|"mounts data read-only"| PVC
+    CRON --> BPVC["PVC artemis-backups - 2Gi - 7-day retention"]
+  end
+  CLIENT --> NSVC
+      </pre>
+    </div>
+    <h3 style="font-family: var(--font-heading); font-size: 20px; margin: 32px 0 12px 0">Port reference</h3>
+    <table class="table" style="max-width: 720px">
+      <thead><tr><th>Protocol</th><th>In-pod / in-cluster</th><th>NodePort (external)</th><th>Use it for</th></tr></thead>
+      <tbody>
+        <tr><td>Core (native)</td><td>61616</td><td>30616</td><td>artemis CLI, JMS, highest fidelity</td></tr>
+        <tr><td>Web console</td><td>8161</td><td>30161</td><td>Hawtio UI, health probes</td></tr>
+        <tr><td>AMQP 1.0</td><td>5672</td><td>30672</td><td>cross-language apps (qpid, rhea&hellip;)</td></tr>
+        <tr><td>MQTT</td><td>1883</td><td>30883</td><td>telemetry, IoT-style pub/sub</td></tr>
+        <tr><td>STOMP</td><td>61613</td><td><strong style="color: var(--color-accent-700)">none today</strong></td><td>text protocol, trivial from scripts &mdash; see <a href="#s7">07</a></td></tr>
+      </tbody>
+    </table>
+    <p style="font-size: 14px; color: var(--color-neutral-700); max-width: 720px; margin: 12px 0 0 0">Why NodePort and not a LoadBalancer IP? The homelab&rsquo;s MetalLB pool is a single /32 dedicated to FreeIPA (192.168.50.60). Rather than carve a second pool, Artemis rides the node IP directly (ADR-0007).</p>
+  </section>
+
+  <section id="s4" style="padding: 48px 0 56px 0; border-top: 2px solid var(--color-divider)">
+    <div style="font-family: var(--font-heading); font-weight: 700; font-size: 13px; letter-spacing: 0.12em; color: var(--color-accent); margin-bottom: 10px">04 &mdash; FIRST BOOT VS RESTART</div>
+    <h2 style="font-family: var(--font-heading); font-size: 34px; margin: 0 0 16px 0">The one lifecycle rule that explains everything</h2>
+    <p style="font-size: 16px; line-height: 1.65; max-width: 720px; margin: 0 0 16px 0">On first boot against an <em>empty</em> volume, the container runs <code>artemis create</code>, which generates the whole broker instance &mdash; and only at that moment do the <code>ARTEMIS_USER</code> / <code>ARTEMIS_PASSWORD</code> environment variables matter. Every boot after that finds an instance on the volume, skips create, and <strong>ignores the env vars entirely</strong>. This single rule explains the password-rotation procedure in <a href="#s8">08</a> and why editing the Secret later does nothing.</p>
+    <div style="background: #ffffff; border: 2px solid var(--color-divider); padding: 24px; overflow-x: auto">
+      <pre class="mermaid" style="margin: 0">
+stateDiagram-v2
+  [*] --> Scheduled: kubectl apply -k
+  Scheduled --> FirstBoot: PVC is empty
+  Scheduled --> WarmStart: instance already on PVC
+  FirstBoot --> Booting: artemis create - reads ARTEMIS_USER / ARTEMIS_PASSWORD
+  WarmStart --> Booting: create skipped - env vars IGNORED
+  Booting --> Serving: core acceptor 61616 accepts (startupProbe)
+  Serving --> Ready: GET /console returns 200 (readinessProbe)
+  Ready --> WarmStart: pod deleted or rescheduled - same PVC reattaches
+      </pre>
+    </div>
+    <p style="font-size: 14px; color: var(--color-neutral-700); max-width: 720px; margin: 12px 0 0 0">Same philosophy as the FreeIPA subsystem: <em>state lives on disk, not in the pod spec.</em> To change broker config after first boot, edit the files on the volume (etc/broker.xml, etc/artemis.profile) and restart the pod.</p>
+  </section>
+
+  <section id="s5" style="padding: 48px 0 56px 0; border-top: 2px solid var(--color-divider)">
+    <div style="font-family: var(--font-heading); font-weight: 700; font-size: 13px; letter-spacing: 0.12em; color: var(--color-accent); margin-bottom: 10px">05 &mdash; MESSAGE FLOW</div>
+    <h2 style="font-family: var(--font-heading); font-size: 34px; margin: 0 0 16px 0">Producers, addresses, consumers</h2>
+    <p style="font-size: 16px; line-height: 1.65; max-width: 720px; margin: 0 0 16px 0">All four protocols land in the same broker and the same address space. What matters is the <strong>address routing type</strong>: a <em>multicast</em> address (topic) fans out live to current subscribers and drops messages nobody is listening for; an <em>anycast</em> address (queue) journals messages to the PVC until a consumer takes them.</p>
+    <sc-if value="{{ beginnerMode }}" hint-placeholder-val="{{ true }}">
+      <div style="background: var(--color-accent-100); color: var(--color-accent-900); padding: 18px 22px; max-width: 720px; margin: 0 0 24px 0">
+        <div style="font-family: var(--font-heading); font-weight: 700; font-size: 12px; letter-spacing: 0.1em; margin-bottom: 6px">IN PLAIN ENGLISH</div>
+        <div style="font-size: 15px; line-height: 1.6">A <strong>topic</strong> is a radio broadcast &mdash; if your radio is off, you missed it. A <strong>queue</strong> is a mailbox &mdash; mail waits until you collect it, and each letter goes to exactly one collector. MQTT telemetry uses topics; anything you can&rsquo;t afford to lose belongs in a queue.</div>
+      </div>
+    </sc-if>
+    <div style="background: #ffffff; border: 2px solid var(--color-divider); padding: 24px; overflow-x: auto">
+      <pre class="mermaid" style="margin: 0">
+flowchart LR
+  subgraph PRO["producers"]
+    TB["telemetry-bridge.sh - MQTT"]
+    CLI["artemis CLI - core"]
+    APP["team apps - AMQP 1.0"]
+    STP["scripts - STOMP"]
+  end
+  subgraph BROKER["Artemis broker artemis-0"]
+    ACC["acceptors - 61616 core / 5672 amqp / 1883 mqtt / 61613 stomp"]
+    TOPIC["multicast address (topic) - e.g. network.telemetry.r1 - live fan-out, drops if no subscriber"]
+    QUEUE["anycast address (queue) - journaled on the PVC until consumed"]
+    ACC --> TOPIC
+    ACC --> QUEUE
+  end
+  subgraph CON["consumers"]
+    C1["artemis consumer - topic://network.telemetry.r1"]
+    C2["worker - queue, each message to exactly one consumer"]
+  end
+  TB --> ACC
+  CLI --> ACC
+  APP --> ACC
+  STP --> ACC
+  TOPIC --> C1
+  QUEUE --> C2
+      </pre>
+    </div>
+    <div style="border: 2px solid var(--color-accent); padding: 18px 22px; max-width: 720px; margin: 24px 0 0 0">
+      <div style="font-family: var(--font-heading); font-weight: 700; font-size: 12px; letter-spacing: 0.1em; color: var(--color-accent-700); margin-bottom: 6px">THE SLASH / DOT TRAP</div>
+      <div style="font-size: 15px; line-height: 1.6">Artemis maps the MQTT separator <code>/</code> to the core delimiter <code>.</code>. A core-protocol consumer must subscribe to <code>topic://network.telemetry.r1</code> &mdash; subscribing to the slash form silently auto-creates a separate empty address and receives <strong>nothing</strong>. No error, just silence.</div>
+    </div>
+  </section>
+
+  <section id="s6" style="padding: 48px 0 56px 0; border-top: 2px solid var(--color-divider)">
+    <div style="font-family: var(--font-heading); font-weight: 700; font-size: 13px; letter-spacing: 0.12em; color: var(--color-accent); margin-bottom: 10px">06 &mdash; TELEMETRY BRIDGE</div>
+    <h2 style="font-family: var(--font-heading); font-size: 34px; margin: 0 0 16px 0">Router state into the broker: gNMI &rarr; MQTT</h2>
+    <p style="font-size: 16px; line-height: 1.65; max-width: 720px; margin: 0 0 16px 0">SR Linux speaks gNMI; Artemis speaks MQTT; gnmic (the obvious collector) has <strong>no MQTT output</strong>. Rather than stand up Kafka or NATS just to carry one flow, a small foreground script bridges them per node: <code>gnmic subscribe | jq -c | mosquitto_pub -l</code>. It runs on demand (<code>make netlab-telemetry</code>), matching containerlab&rsquo;s tear-down-freely posture, and kills its own process groups on Ctrl+C (ADR-0008).</p>
+    <div style="background: #ffffff; border: 2px solid var(--color-divider); padding: 24px; overflow-x: auto">
+      <pre class="mermaid" style="margin: 0">
+sequenceDiagram
+  participant C as core consumer
+  participant A as Artemis MQTT :30883
+  participant G as gnmic subscribe
+  participant R as SR Linux r1
+  participant J as jq -c
+  participant M as mosquitto_pub -l
+  Note over C,A: start the consumer FIRST - topics drop unheard messages
+  C->>A: subscribe topic://network.telemetry.r1
+  G->>R: gNMI subscribe :57400 - ethernet-1/1, 10s samples
+  R-->>G: oper-state + statistics updates
+  G->>J: pretty-printed JSON event (multi-line)
+  J->>M: compacted to one line
+  M->>A: publish network/telemetry/r1
+  A-->>C: delivered as network.telemetry.r1
+      </pre>
+    </div>
+    <sc-if value="{{ showCommands }}" hint-placeholder-val="{{ true }}">
+      <pre style="background: #201e1d; color: #f3f2f2; padding: 20px 24px; margin: 24px 0 0 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; line-height: 1.7; overflow-x: auto"># terminal 1 - consumer first (topics drop unheard messages)
+APW=$(kubectl --context sntb-homelab -n messaging get secret artemis-admin \
+  -o jsonpath='{.data.password}' | base64 -d)
+~/artemis/apache-artemis-2.55.0/bin/artemis consumer \
+  --url tcp://192.168.50.52:30616 --user admin --password "$APW" \
+  --destination topic://network.telemetry.r1 --message-count 5
+
+# terminal 2 - the bridge (preflights gnmic, jq, mosquitto_pub, topology, port)
+make netlab-telemetry</pre>
+    </sc-if>
+  </section>
+
+  <section id="s7" style="padding: 48px 0 56px 0; border-top: 2px solid var(--color-divider)">
+    <div style="font-family: var(--font-heading); font-weight: 700; font-size: 13px; letter-spacing: 0.12em; color: var(--color-accent); margin-bottom: 10px">07 &mdash; STOMP FROM CONTAINERLAB</div>
+    <h2 style="font-family: var(--font-heading); font-size: 34px; margin: 0 0 16px 0">Stateful STOMP with the current setup</h2>
+    <p style="font-size: 16px; line-height: 1.65; max-width: 720px; margin: 0 0 16px 0">STOMP is the easiest protocol to speak from lab scripts &mdash; it&rsquo;s plain text, one Python dependency (<code>stomp.py</code>). One catch in the current setup: the STOMP acceptor (61613) is open on the in-cluster Services but <strong>artemis-external exposes no STOMP NodePort</strong>. From the containerlab host you either add a NodePort (one line in services.yaml, e.g. 30613) or port-forward for ad-hoc use. For <em>stateful</em> delivery &mdash; messages surviving consumer downtime and pod restarts &mdash; send to an <strong>anycast queue</strong> with persistence, not a topic.</p>
+    <div style="background: #ffffff; border: 2px solid var(--color-divider); padding: 24px; overflow-x: auto">
+      <pre class="mermaid" style="margin: 0">
+flowchart LR
+  subgraph TS["ThinkStation - containerlab host"]
+    PY["STOMP producer - python stomp.py"]
+  end
+  subgraph K8S["pi2 K3s - namespace messaging"]
+    EXT["Service artemis-external - add nodePort 30613 for stomp"]
+    PF["kubectl port-forward svc/artemis 61613 - ad-hoc alternative"]
+    POD["artemis-0 - stomp acceptor :61613"]
+    Q["anycast queue clab.events - journaled on PVC, survives pod restarts"]
+  end
+  CONS["consumer - SUBSCRIBE ack:client-individual"]
+  PY -- "option A" --> EXT --> POD
+  PY -. "option B" .-> PF -.-> POD
+  POD --> Q --> CONS
+      </pre>
+    </div>
+    <sc-if value="{{ showCommands }}" hint-placeholder-val="{{ true }}">
+      <pre style="background: #201e1d; color: #f3f2f2; padding: 20px 24px; margin: 24px 0 0 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; line-height: 1.7; overflow-x: auto"># services.yaml, artemis-external - one added line exposes STOMP:
+#   - {name: stomp, port: 61613, nodePort: 30613}
+
+# producer (persistent = survives broker restarts via the journal)
+python3 - &lt;&lt;'EOF'
+import stomp
+c = stomp.Connection([("192.168.50.52", 30613)], heartbeats=(10000, 10000))
+c.connect("admin", "PASSWORD", wait=True)
+c.send(destination="clab.events", body="r1 link down",
+       headers={"persistent": "true", "destination-type": "ANYCAST"})
+c.disconnect()
+EOF
+
+# consumer - individual acks, so an unacked message is redelivered
+# subscribe with ack="client-individual", then conn.ack(frame) per message</pre>
+    </sc-if>
+    <p style="font-size: 14px; color: var(--color-neutral-700); max-width: 720px; margin: 12px 0 0 0">Rules of thumb: queue + <code>persistent:true</code> + client acks = at-least-once delivery that survives everything the validation drill throws at it. If you need pub/sub over STOMP instead, use a <em>durable subscription</em> (set <code>client-id</code> and <code>durable-subscription-name</code>) so the broker keeps your place while you&rsquo;re offline.</p>
+  </section>
+
+  <section id="s8" style="padding: 48px 0 56px 0; border-top: 2px solid var(--color-divider)">
+    <div style="font-family: var(--font-heading); font-weight: 700; font-size: 13px; letter-spacing: 0.12em; color: var(--color-accent); margin-bottom: 10px">08 &mdash; SECRETS &amp; ROTATION</div>
+    <h2 style="font-family: var(--font-heading); font-size: 34px; margin: 0 0 16px 0">Why rotating the password isn&rsquo;t &ldquo;edit the Secret&rdquo;</h2>
+    <p style="font-size: 16px; line-height: 1.65; max-width: 720px; margin: 0 0 16px 0">The Secret <code>artemis-admin</code> is created out-of-band and never committed. But remember the lifecycle rule from <a href="#s4">04</a>: after first boot, the credentials live in <code>artemis-users.properties</code> <em>on the volume</em>. Rotation therefore edits the file on the volume, then restarts the pod; updating the Secret afterwards is documentation only.</p>
+    <div style="background: #ffffff; border: 2px solid var(--color-divider); padding: 24px; overflow-x: auto">
+      <pre class="mermaid" style="margin: 0">
+sequenceDiagram
+  participant O as operator
+  participant P as pod artemis-0
+  participant K as K3s
+  Note over O,P: env vars seeded only the FIRST create - editing the Secret alone does nothing now
+  O->>O: NEWPW=$(openssl rand -base64 18)
+  O->>P: exec artemis mask --hash NEWPW
+  P-->>O: ENC(hash)
+  O->>P: exec sed - replace admin = ENC(...) in etc/artemis-users.properties
+  O->>K: kubectl delete pod artemis-0
+  K->>P: pod restarts - instance exists, create skipped, journal intact
+  O->>K: update Secret artemis-admin to match (documentation only)
+      </pre>
+    </div>
+  </section>
+
+  <section id="s9" style="padding: 48px 0 56px 0; border-top: 2px solid var(--color-divider)">
+    <div style="font-family: var(--font-heading); font-weight: 700; font-size: 13px; letter-spacing: 0.12em; color: var(--color-accent); margin-bottom: 10px">09 &mdash; BACKUPS &amp; THE DRILL</div>
+    <h2 style="font-family: var(--font-heading); font-size: 34px; margin: 0 0 16px 0">Nightly snapshots, and proof the state survives</h2>
+    <p style="font-size: 16px; line-height: 1.65; max-width: 720px; margin: 0 0 16px 0">A CronJob snapshots the broker volume nightly at 03:00 onto a separate 2Gi PVC with 7-day retention. And because a backup you&rsquo;ve never restored is a hope, not a plan, <code>make ms-validate</code> re-runs the <strong>PV-survival drill</strong> on demand: produce persistent messages, kill the pod, prove the same volume reattaches with every message intact.</p>
+    <div style="background: #ffffff; border: 2px solid var(--color-divider); padding: 24px; overflow-x: auto; display: grid; gap: 24px">
+      <pre class="mermaid" style="margin: 0">
+sequenceDiagram
+  participant C as CronJob artemis-backup - 03:00
+  participant D as PVC data-artemis-0 (mounted ro)
+  participant B as PVC artemis-backups - 2Gi
+  C->>D: read broker state
+  C->>B: write dated tarball
+  C->>B: prune - find -mtime +7 -delete
+  Note over C,B: manual run - kubectl create job --from=cronjob/artemis-backup
+      </pre>
+      <pre class="mermaid" style="margin: 0; border-top: 2px solid #f3f2f2; padding-top: 24px">
+sequenceDiagram
+  participant V as validate.sh
+  participant A as broker artemis-0
+  participant K as K3s
+  V->>A: produce 20 persistent messages to queue VALIDATE-$$
+  V->>K: kubectl delete pod artemis-0
+  K->>A: reschedule - SAME PV reattaches
+  V->>A: consume 20 of 20 - state survived
+      </pre>
+    </div>
+    <p style="font-size: 14px; color: var(--color-neutral-700); max-width: 720px; margin: 12px 0 0 0">Known limit, stated in the docs on purpose: <code>local-path</code> enforces no capacity quota (the 5Gi is advisory), and the backups PVC sits on the <em>same</em> NVMe as the data PVC &mdash; nightly snapshots are not off-site copies.</p>
+  </section>
+
+  <section id="s10" style="padding: 48px 0 56px 0; border-top: 2px solid var(--color-divider)">
+    <div style="font-family: var(--font-heading); font-weight: 700; font-size: 13px; letter-spacing: 0.12em; color: var(--color-accent); margin-bottom: 10px">10 &mdash; FOR YOUR TEAM</div>
+    <h2 style="font-family: var(--font-heading); font-size: 34px; margin: 0 0 16px 0">Mapping this to Oracle Linux 8 + RKE2</h2>
+    <p style="font-size: 16px; line-height: 1.65; max-width: 720px; margin: 0 0 24px 0">Everything above transfers &mdash; K3s and RKE2 share the same Rancher lineage, and the kustomize overlays apply unchanged. Five things differ on a typical Oracle Linux 8 / RKE2 cluster:</p>
+    <table class="table" style="max-width: 880px">
+      <thead><tr><th>Area</th><th>pi2 K3s (this doc)</th><th>Your RKE2 cluster</th></tr></thead>
+      <tbody>
+        <tr><td>Image into cluster</td><td>docker build on the node; cri-dockerd shares the store</td><td>RKE2 uses containerd &mdash; push to a registry, or import: <code>docker save | ctr -n k8s.io images import -</code> on each node</td></tr>
+        <tr><td>CPU architecture</td><td>arm64 (Pi 5)</td><td>almost certainly amd64 &mdash; rebuild the image there; the tarball is pure Java, the temurin base is multi-arch</td></tr>
+        <tr><td>StorageClass</td><td><code>local-path</code> (K3s built-in)</td><td>RKE2 ships no default SC &mdash; install local-path-provisioner or set your SC in the volumeClaimTemplate / overlay</td></tr>
+        <tr><td>Pod Security</td><td>hardened pod passes restricted PSA</td><td>same &mdash; runAsNonRoot 1001, no caps; no privileged exception needed (unlike FreeIPA)</td></tr>
+        <tr><td>kubectl context</td><td><code>sntb-homelab</code> baked into scripts</td><td>change <code>CTX</code> in validate.sh and Makefile vars; NodePort range is the same 30000&ndash;32767 default</td></tr>
+      </tbody>
+    </table>
+    <p style="font-size: 14px; color: var(--color-neutral-700); max-width: 720px; margin: 16px 0 0 0">Oracle Linux 8 note: if firewalld is active on the nodes, open the NodePorts you use (30616, 30161, 30672, 30883, and 30613 if you add STOMP). SELinux enforcing is fine &mdash; the container is unprivileged.</p>
+  </section>
+
+  <section id="s11" style="padding: 48px 0 56px 0; border-top: 2px solid var(--color-divider)">
+    <div style="font-family: var(--font-heading); font-weight: 700; font-size: 13px; letter-spacing: 0.12em; color: var(--color-accent); margin-bottom: 10px">11 &mdash; PITFALLS</div>
+    <h2 style="font-family: var(--font-heading); font-size: 34px; margin: 0 0 24px 0">The checklist &mdash; every one earned the hard way</h2>
+    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 2px; background: var(--color-divider); border: 2px solid var(--color-divider); max-width: 960px">
+      <div style="background: var(--color-bg); padding: 20px 22px"><strong>Env vars only work once.</strong><br><span style="font-size: 14px; line-height: 1.6; color: var(--color-neutral-800)">ARTEMIS_USER / ARTEMIS_PASSWORD seed only the first <code>artemis create</code>. After that, edit files on the volume (<a href="#s8">08</a>).</span></div>
+      <div style="background: var(--color-bg); padding: 20px 22px"><strong>Slash vs dot topics.</strong><br><span style="font-size: 14px; line-height: 1.6; color: var(--color-neutral-800)">MQTT <code>network/telemetry/r1</code> is core <code>network.telemetry.r1</code>. The wrong form fails silently (<a href="#s5">05</a>).</span></div>
+      <div style="background: var(--color-bg); padding: 20px 22px"><strong>Topics drop, queues keep.</strong><br><span style="font-size: 14px; line-height: 1.6; color: var(--color-neutral-800)">Start consumers before the telemetry bridge; publish anything critical to an anycast queue with <code>persistent:true</code>.</span></div>
+      <div style="background: var(--color-bg); padding: 20px 22px"><strong>STOMP has no NodePort yet.</strong><br><span style="font-size: 14px; line-height: 1.6; color: var(--color-neutral-800)">61613 is in-cluster only. Add nodePort 30613 or port-forward (<a href="#s7">07</a>).</span></div>
+      <div style="background: var(--color-bg); padding: 20px 22px"><strong>Never set imagePullPolicy Always.</strong><br><span style="font-size: 14px; line-height: 1.6; color: var(--color-neutral-800)">The image exists only in the node&rsquo;s local store &mdash; a forced pull will fail against a registry that doesn&rsquo;t have it.</span></div>
+      <div style="background: var(--color-bg); padding: 20px 22px"><strong>local-path has no quota.</strong><br><span style="font-size: 14px; line-height: 1.6; color: var(--color-neutral-800)">The 5Gi request is advisory; the journal could fill the node disk. Known gap, watch it.</span></div>
+      <div style="background: var(--color-bg); padding: 20px 22px"><strong>MetalLB pool is spoken for.</strong><br><span style="font-size: 14px; line-height: 1.6; color: var(--color-neutral-800)">The single /32 belongs to FreeIPA. Artemis is NodePort by decision, not omission (ADR-0007).</span></div>
+      <div style="background: var(--color-bg); padding: 20px 22px"><strong>Backups aren&rsquo;t off-site.</strong><br><span style="font-size: 14px; line-height: 1.6; color: var(--color-neutral-800)">Both PVCs share one NVMe. The drill proves pod-loss survival, not disk-loss survival (<a href="#s9">09</a>).</span></div>
+    </div>
+  </section>
+
+  <sc-if value="{{ beginnerMode }}" hint-placeholder-val="{{ true }}">
+    <section id="s12" style="padding: 48px 0 24px 0; border-top: 2px solid var(--color-divider)">
+      <div style="font-family: var(--font-heading); font-weight: 700; font-size: 13px; letter-spacing: 0.12em; color: var(--color-accent); margin-bottom: 10px">12 &mdash; GLOSSARY</div>
+      <h2 style="font-family: var(--font-heading); font-size: 34px; margin: 0 0 24px 0">Terms used above, in one breath each</h2>
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px 48px; max-width: 960px; font-size: 15px; line-height: 1.6">
+        <div><strong>StatefulSet</strong> &mdash; a Kubernetes workload for pods that need a stable identity and their own disk; artemis-0 is always artemis-0 with the same volume.</div>
+        <div><strong>PVC (PersistentVolumeClaim)</strong> &mdash; a pod&rsquo;s claim on durable storage that outlives the pod itself.</div>
+        <div><strong>NodePort</strong> &mdash; a Service type that opens a fixed port (30000&ndash;32767) on the node&rsquo;s real IP for outside traffic.</div>
+        <div><strong>Headless Service</strong> &mdash; a Service with no virtual IP; it exists to give pods stable in-cluster DNS names (artemis-0.artemis).</div>
+        <div><strong>CronJob</strong> &mdash; a Kubernetes scheduled task; here, the nightly backup.</div>
+        <div><strong>Kustomize overlay</strong> &mdash; environment-specific patches (homelab, rke2-local) layered on one shared base of YAML.</div>
+        <div><strong>Core protocol</strong> &mdash; Artemis&rsquo;s native wire protocol (61616); what the artemis CLI and JMS use.</div>
+        <div><strong>AMQP 1.0</strong> &mdash; an open, language-neutral messaging standard (5672); best for cross-language apps.</div>
+        <div><strong>MQTT</strong> &mdash; a tiny pub/sub protocol from the IoT world (1883); ideal for telemetry firehoses.</div>
+        <div><strong>STOMP</strong> &mdash; a plain-text messaging protocol (61613); simple enough to speak from a shell script.</div>
+        <div><strong>Multicast vs anycast</strong> &mdash; Artemis&rsquo;s two routing types: broadcast-to-all-subscribers (topic) vs one-copy-one-consumer with journaling (queue).</div>
+        <div><strong>gNMI / gnmic</strong> &mdash; the gRPC-based network telemetry interface routers expose, and the CLI that subscribes to it.</div>
+      </div>
+    </section>
+  </sc-if>
+
+  <footer style="border-top: 2px solid var(--color-divider); padding: 24px 0; display: flex; justify-content: space-between; gap: 24px; font-size: 14px; color: var(--color-neutral-700)">
+    <div>Mermaid source for every diagram: <a href="docs/artemis-diagrams.md">docs/artemis-diagrams.md</a> &mdash; drop it straight into the repo.</div>
+    <div>SNTB &mdash; Space Network Test Bed</div>
+  </footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;beginnerMode&quot;: {&quot;editor&quot;: &quot;boolean&quot;, &quot;default&quot;: true, &quot;tsType&quot;: &quot;boolean&quot;, &quot;section&quot;: &quot;Audience&quot;}, &quot;showCommands&quot;: {&quot;editor&quot;: &quot;boolean&quot;, &quot;default&quot;: true, &quot;tsType&quot;: &quot;boolean&quot;, &quot;section&quot;: &quot;Audience&quot;}}">
+class Component extends DCLogic {
+  componentDidMount() {
+    this._t = setInterval(() => {
+      const m = window.__mermaid;
+      if (!m) return;
+      const un = document.querySelectorAll('.mermaid:not([data-processed])');
+      if (un.length) m.run({ nodes: un }).catch((e) => console.warn('mermaid:', e.message || e));
+    }, 800);
+  }
+  componentWillUnmount() { clearInterval(this._t); }
+  renderVals() {
+    return {
+      beginnerMode: this.props.beginnerMode ?? true,
+      showCommands: this.props.showCommands ?? true
+    };
+  }
+}
+</script>
+</body>
+</html>
