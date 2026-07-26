@@ -1,0 +1,55 @@
+# Local dev overlay: Artemis on the Mac's k3d cluster (context k3d-sntb-local).
+# Bare-minimum "get it running on this machine" tier, parallel to overlays/homelab.
+#
+# Two differences from base, both to avoid the pi2-only custom image build:
+#  1. image -> public apache/activemq-artemis:2.44.0. The repo's own
+#     ../image/docker-run.sh states it shares the official image's env contract
+#     (ARTEMIS_USER / ARTEMIS_PASSWORD / EXTRA_ARGS, create-on-first-boot), so the
+#     base StatefulSet works unchanged against the official image. 2.44.0 is the
+#     last tag Docker Hub published; it is multi-arch (arm64 included).
+#     To instead match prod exactly, build sntb/artemis:2.55.0 and import it into
+#     k3d (see docs/runbooks/artemis-local-bringup.md) and delete the image patch.
+#  2. storageClassName local-path made explicit (k3d's default SC is already
+#     local-path; explicit keeps parity with the homelab overlay).
+#
+# Still required out-of-band (never in git): Secret "artemis-admin" (keys: user,
+# password) in namespace "messaging". See the bring-up runbook.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: messaging
+
+resources:
+  - ../../base
+
+patches:
+  - target:
+      kind: StatefulSet
+      name: artemis
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/image
+        value: apache/activemq-artemis:2.44.0
+      - op: add
+        path: /spec/volumeClaimTemplates/0/spec/storageClassName
+        value: local-path
+  # Drop the nightly backup CronJob + its PVC on the dev tier: it references the
+  # pi2-only sntb/artemis:2.55.0 image and backups are a homelab concern.
+  - target:
+      kind: CronJob
+      name: artemis-backup
+    patch: |-
+      $patch: delete
+      apiVersion: batch/v1
+      kind: CronJob
+      metadata:
+        name: artemis-backup
+  - target:
+      kind: PersistentVolumeClaim
+      name: artemis-backups
+    patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: PersistentVolumeClaim
+      metadata:
+        name: artemis-backups

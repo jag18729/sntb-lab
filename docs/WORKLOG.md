@@ -1,5 +1,38 @@
 # Worklog
 
+## 2026-07-26. origin/main adopted; Artemis dev tier on the Mac; ops/scaling docs + agent guide
+
+Housekeeping + documentation session, plus a real local deploy.
+
+### What happened
+
+- **Adopted `origin/main`.** The local checkout had drifted onto an older, unrelated
+  lineage (`a8fa9e4`, phases 0-4) after a force-push; `git merge-base` with `origin/main`
+  (`c91d09a`) was empty, so a plain pull could not work. Reconciled with
+  `git branch backup/local-a8fa9e4 a8fa9e4` + `git tag pre-reset-2026-07-26` +
+  `git reset --hard origin/main`. Old lineage preserved on the backup ref.
+- **Artemis brought up on the Mac k3d dev tier** via the new
+  `messaging/artemis/overlays/local` overlay: swaps the pi2-only `sntb/artemis:2.55.0`
+  image for public `apache/activemq-artemis:2.44.0` (same env contract), `local-path`
+  storage, and drops the homelab backup CronJob + PVC. Verified: 20-message
+  produce/consume round trip **survived a pod delete/reschedule onto the same PV**.
+  Runbook: `docs/runbooks/artemis-local-bringup.md`. Console via
+  `kubectl -n messaging port-forward svc/artemis 8161:8161` (k3d doesn't map the 30xxx
+  NodePorts).
+- **New documentation** (goal: operate + scale across nodes):
+  `CLAUDE.md` (agent on-ramp), `docs/OPERATIONS.md` (what-runs-where + day-2),
+  `docs/SCALING.md` (cross-node roadmap + capacity rules), `docs/architecture/topology.md`
+  (Mermaid fleet/placement/scaling diagrams), the DDI/deploy/testing runbooks, and
+  `docs/decisions/0011-defer-cross-host-federation.md`.
+
+### State / decisions carried
+
+- **DDI host migration ON HOLD** — SpatiumDDI stays shadow on the ThinkStation; UDM
+  `192.168.50.1` remains the LAN DNS/DHCP authority (currently unreachable).
+- **pi1 out of service** (SD read-only 2026-07-15; SD→SSD pending) — excluded from work.
+- **Cross-host federation deferred** (ADR-0011).
+- **Next scaling unblocker:** a second ≥8GB NVMe node for `dc2` (`docs/SCALING.md`).
+
 ## 2026-07-20. Phase 5 backup gate: scheduled backup, proven restore, healthcheck
 
 The phase-5 backup gate is cleared. dc1 now has a nightly backup, a rehearsed

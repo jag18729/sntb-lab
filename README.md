@@ -81,8 +81,8 @@ to enroll a test client and log in with a FreeIPA identity.
 | - | RKE2 staging tier (`rke2-local`, ADR-0002) | **Live.** Full topology on RKE2 in an OrbStack VM. MetalLB, PSA, explicit storage. |
 | 3 | Identity design (users, groups, HBAC, sudo) plus client enrollment | **Done.** allow_all off, SSO ssh and central sudo proven, scripted in `scripts/phase3-identity.sh`. |
 | 4 | Home lab deployment (`homelab` overlay on pi2 K3s, ADR-0005) | **dc1 live at 192.168.50.60.** Single-DC interim, dc2 awaits a second node. |
-| 5 | Backups, monitoring, SOPS, fleet enrollments | **Next up.** The backup CronJob gates real enrollments. |
-| - | Messaging: Artemis on pi2 K3s, NodePort (ADR-0007) | **Live at 192.168.50.52 (NodePorts 30616/30161/30672/30883).** 100-message round trip and pod-delete persistence drill both passed. No backup CronJob yet. |
+| 5 | Backups, monitoring, SOPS, fleet enrollments | **Backups + monitoring done (2026-07-20).** Nightly `ipa-backup` + rehearsed restore + `ipa-healthcheck` on dc1. Fleet enrollment unblocked; SOPS+age still open. |
+| - | Messaging: Artemis on pi2 K3s, NodePort (ADR-0007) | **Live at 192.168.50.52 (NodePorts 30616/30161/30672/30883).** 100-message round trip and pod-delete persistence drill both passed. Dev tier also live on the Mac k3d cluster (`messaging/artemis/overlays/local`, 2026-07-26). |
 | - | Network lab (containerlab plus Nokia SR Linux, ADR-0006) | **Live.** Image pulled, topology deployed on the ThinkStation. Cisco XRd Free and Cisco IOL were both ruled out on licensing grounds first. Telemetry bridge into Artemis validated end to end (ADR-0008). |
 | - | DDI: SpatiumDDI shadow DNS/DHCP/IPAM on the ThinkStation (ADR-0009) | **Live in shadow mode.** Offset ports 1053/6767; AdGuard and UDM stay authoritative. Zone sync, Kea sync, Docker discovery, and persistence all validated. |
 | - | Cross-subsystem integration ([docs/architecture/system-integration.md](docs/architecture/system-integration.md)) | **Two live flows.** netlab telemetry into Artemis MQTT; SpatiumDDI Docker discovery sees the clab containers. Identity not yet integrated. |
@@ -91,6 +91,12 @@ to enroll a test client and log in with a FreeIPA identity.
 bug's root cause, and what's next. Five k8s-specific bugs were found and fixed
 getting FreeIPA to install (GSSAPI/PrivateTmp, PTR leaks, conncheck vs readiness).
 All documented there.
+
+**Operating or scaling this?** Start with [CLAUDE.md](CLAUDE.md) (agent/human on-ramp),
+then [docs/OPERATIONS.md](docs/OPERATIONS.md) (what-runs-where + day-2),
+[docs/SCALING.md](docs/SCALING.md) (cross-node roadmap), and
+[docs/architecture/topology.md](docs/architecture/topology.md) (diagrams). Platform
+testing on macOS/Windows: [docs/runbooks/](docs/runbooks/).
 
 ## Key design decisions
 

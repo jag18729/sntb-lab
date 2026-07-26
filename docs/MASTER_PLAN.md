@@ -147,6 +147,12 @@ lab naming, site-b.us stays a Cloudflare-only public concern).
       drives BIND9 and Kea agents from one control plane, live in shadow mode
       on the ThinkStation. See [ADR-0009](decisions/0009-ddi-spatiumddi-shadow.md);
       promotion to pi2 and delegation of `ddi.sntb.lab` are gated there.
+- [x] Operator + scaling docs (2026-07-26): `docs/OPERATIONS.md` (what-runs-where +
+      day-2), `docs/SCALING.md` (cross-node roadmap + capacity rules),
+      `docs/architecture/topology.md` (Mermaid fleet/placement/scaling diagrams), and
+      `CLAUDE.md` (agent on-ramp). Messaging dev tier brought up on the Mac k3d
+      (`messaging/artemis/overlays/local`). **Next scaling step: a 2nd ≥8GB NVMe node
+      for dc2** — the HA unblocker.
 - [ ] Optional: Keycloak federated to FreeIPA for web-app SSO (OIDC/SAML on top
       of the directory).
 
