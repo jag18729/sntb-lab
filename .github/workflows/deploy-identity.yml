@@ -1,0 +1,115 @@
+# Human-gated deploy of the Auth Server (FreeIPA) to a live tier.
+#
+# WHY THIS IS NOT AUTOMATIC: dc1 is the lab's production identity root of trust.
+# A push-to-deploy pipeline on it is a way to lose every login at once. This
+# workflow is therefore:
+#   - workflow_dispatch ONLY (never on push/PR/schedule)
+#   - defaults to `diff` (dry-run); `apply` must be chosen deliberately
+#   - requires typing the tier name into `confirm` (no fat-finger applies)
+#   - gated behind the `homelab-prod` GitHub Environment (add a required
+#     reviewer there so a second click is needed)
+#   - runs on a self-hosted runner that already has cluster reachability
+#     (Tailscale + kubeconfig); GitHub-hosted runners cannot reach the lab
+#
+# NEVER add ipa-restore, hl-redeploy, or any PVC-destroying target here.
+# Those are human-gated by design (docs/runbooks/backup-restore.md).
+#
+# SETUP REQUIRED before this can run (see docs/decisions/0012-*.md):
+#   1. a self-hosted runner labelled [self-hosted, sntb] on a fleet host
+#   2. repo secret KUBECONFIG_HOMELAB (base64 kubeconfig, context sntb-homelab)
+#   3. Environment `homelab-prod` with a required reviewer
+name: deploy-identity
+
+on:
+  workflow_dispatch:
+    inputs:
+      tier:
+        description: Which tier to act on
+        required: true
+        default: homelab
+        type: choice
+        options: [homelab]
+      action:
+        description: diff (safe, default) or apply (changes the live cluster)
+        required: true
+        default: diff
+        type: choice
+        options: [diff, apply]
+      confirm:
+        description: Type the tier name to confirm (required for apply)
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: ${{ inputs.action }} identity -> ${{ inputs.tier }}
+    runs-on: [self-hosted, sntb]
+    environment: homelab-prod
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Gate the apply
+        if: inputs.action == 'apply'
+        run: |
+          if [ "${{ inputs.confirm }}" != "${{ inputs.tier }}" ]; then
+            echo "confirm ('${{ inputs.confirm }}') does not match tier ('${{ inputs.tier }}')."
+            echo "Refusing to apply to the live Auth Server."
+            exit 1
+          fi
+          echo "Confirmed apply to ${{ inputs.tier }}."
+
+      - name: Configure kubeconfig
+        env:
+          KUBECONFIG_B64: ${{ secrets.KUBECONFIG_HOMELAB }}
+        run: |
+          set -euo pipefail
+          test -n "$KUBECONFIG_B64" || { echo "secret KUBECONFIG_HOMELAB is not set"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/.kube"
+          echo "$KUBECONFIG_B64" | base64 -d > "$RUNNER_TEMP/.kube/config"
+          chmod 600 "$RUNNER_TEMP/.kube/config"
+          echo "KUBECONFIG=$RUNNER_TEMP/.kube/config" >> "$GITHUB_ENV"
+
+      - name: Preflight — cluster reachable and dc1 healthy
+        run: |
+          set -euo pipefail
+          kubectl --context sntb-homelab get nodes
+          kubectl --context sntb-homelab -n identity get pods -o wide
+          # Refuse to touch identity while dc1 is not Ready: a half-healthy DC
+          # plus a fresh apply is how you turn one problem into two.
+          ready=$(kubectl --context sntb-homelab -n identity get pod freeipa-dc1-0 \
+            -o jsonpath='{.status.containerStatuses[0].ready}' 2>/dev/null || echo "absent")
+          echo "dc1 ready=$ready"
+          if [ "${{ inputs.action }}" = "apply" ] && [ "$ready" != "true" ]; then
+            echo "dc1 is not Ready — refusing to apply."; exit 1
+          fi
+
+      - name: Required secret exists
+        run: |
+          kubectl --context sntb-homelab -n identity get secret freeipa-passwords >/dev/null \
+            || { echo "secret freeipa-passwords missing (created out-of-band, never in git)"; exit 1; }
+
+      - name: Render
+        run: kustomize build identity/freeipa/overlays/homelab > rendered.yaml
+
+      - name: Diff against live
+        # kubectl diff exits 1 when a difference exists; that is information, not failure.
+        run: kubectl --context sntb-homelab diff -f rendered.yaml || true
+
+      - name: Apply
+        if: inputs.action == 'apply'
+        run: kubectl --context sntb-homelab apply -f rendered.yaml
+
+      - name: Verify the Auth Server still serves
+        if: inputs.action == 'apply'
+        run: |
+          set -euo pipefail
+          kubectl --context sntb-homelab -n identity rollout status statefulset/freeipa-dc1 --timeout=600s
+          # A real Kerberos round-trip, not a TCP check: "port open" != "serving".
+          # $PASSWORD stays single-quoted on purpose: it must expand INSIDE the
+          # pod (from the freeipa-passwords secret), never on the runner.
+          # shellcheck disable=SC2016
+          kubectl --context sntb-homelab -n identity exec freeipa-dc1-0 -- \
+            bash -c 'echo "$PASSWORD" | kinit admin && klist && ipa server-find'

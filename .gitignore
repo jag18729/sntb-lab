@@ -19,3 +19,6 @@ kubeconfig*
 # Editor
 .idea/
 .vscode/
+
+# Claude Code local settings (personal, per-machine)
+.claude/settings.local.json

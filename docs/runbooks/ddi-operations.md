@@ -11,7 +11,7 @@ architecture: [`../architecture/ddi.md`](../architecture/ddi.md).
 > DNS is on **1053** and DHCP on **6767**, so this stack cannot capture real LAN traffic.
 > The **UDM (`192.168.50.1`) owns LAN DHCP** and **AdGuard (pi0/pi1) owns LAN DNS**;
 > `ddi.sntb.lab` is **not** delegated. Promotion to pi2 and any authoritative cutover are
-> gated in ADR-0009 — see [`ddi-promotion.md`](ddi-promotion.md) *(future)*, not this runbook.
+> gated in ADR-0009 — a `ddi-promotion.md` runbook lands with that work, not here.
 
 ## Prerequisites
 

@@ -1,0 +1,79 @@
+name: "Auth Server: enroll a host"
+description: Move one host off local auth onto FreeIPA (the lab's go-to Auth Server).
+title: "auth: enroll <host> into ipa.sntb.lab"
+labels: ["identity", "auth-server", "enrollment"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        One ticket per host. Follow [`docs/runbooks/client-enrollment.md`](../../docs/runbooks/client-enrollment.md).
+        Safest-first order: **pi3 → rv2 → pi0 last** (pi0 runs AdGuard/LAN DNS).
+        **pi1 is out of service** — do not open an enrollment ticket for it until its SD→SSD migration is done.
+
+  - type: input
+    id: host
+    attributes:
+      label: Host
+      description: FQDN to enroll, e.g. pi3.ipa.sntb.lab
+      placeholder: pi3.ipa.sntb.lab
+    validations:
+      required: true
+
+  - type: dropdown
+    id: zone
+    attributes:
+      label: Network zone
+      description: Determines whether PA-220 cross-zone rules are needed.
+      options:
+        - matrix LAN (direct to 192.168.50.60)
+        - DMZ / security zone (routes via PA-220)
+        - Site-B site (over the Tailscale/PA-220 mesh)
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: preflight
+    attributes:
+      label: Preflight (all required before enrolling)
+      options:
+        - label: Break-glass local sudo account exists with a vaulted password
+          required: true
+        - label: "`openssh-server` installed BEFORE enrollment (installer only configures what it finds)"
+          required: true
+        - label: Host clock within 5 minutes of the DCs (chrony/ntpd running)
+          required: true
+        - label: Host resolves dc1.ipa.sntb.lab (AdGuard forward, or temporary /etc/hosts)
+          required: true
+        - label: Per-zone ports open as needed — 88, 389, 636, 443, 464, 53
+        - label: A current backup exists (`make hl-backup-run`) before touching identity
+
+  - type: checkboxes
+    id: steps
+    attributes:
+      label: Execution
+      options:
+        - label: "Pre-register with OTP on a DC: `ipa host-add <fqdn> --random`"
+        - label: "`ipa-client-install --domain=ipa.sntb.lab --realm=IPA.SNTB.LAB --server=dc1.ipa.sntb.lab --fixed-primary --mkhomedir --password='<OTP>' --unattended`"
+        - label: "Force Kerberos over TCP: `udp_preference_limit = 1` in /etc/krb5.conf"
+
+  - type: checkboxes
+    id: verify
+    attributes:
+      label: Verification (paste output in a comment)
+      options:
+        - label: "`kinit <user>` + `klist` succeed"
+        - label: "`id <user>` shows IPA groups (SSSD)"
+        - label: "SSO `ssh` with a ticket, homedir auto-created"
+        - label: "`sudo -l` shows centrally-served rules"
+        - label: "`ipa hbactest --user=<u> --host=<fqdn> --service=sshd` allows the intended user"
+        - label: Break-glass account still works (test it BEFORE logging out)
+
+  - type: textarea
+    id: rollback
+    attributes:
+      label: Rollback plan
+      value: |
+        `sudo ipa-client-install --uninstall` on the host, `ipa host-del <fqdn>` on a DC.
+        If locked out: console in with the break-glass account.
+    validations:
+      required: false

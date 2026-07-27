@@ -1,0 +1,63 @@
+name: "Scaling task"
+description: Spread a subsystem across nodes, add HA, or bring up new hardware.
+title: "scale: <what>"
+labels: ["scaling"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Plan of record: [`docs/SCALING.md`](../../docs/SCALING.md) · diagrams: [`docs/architecture/topology.md`](../../docs/architecture/topology.md).
+        The current single point is **pi2** (identity + messaging + prod apps).
+
+  - type: dropdown
+    id: track
+    attributes:
+      label: Track
+      options:
+        - identity HA (dc2 on a new node)
+        - fleet enrollment onto the Auth Server
+        - messaging durability / HA
+        - DDI promotion (gated, ADR-0009)
+        - hardware acquisition / node prep
+        - UDM / network authority
+    validations:
+      required: true
+
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal and why now
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: rules
+    attributes:
+      label: Placement rules respected (hard-won — violating these has cost us)
+      options:
+        - label: "~2.5Gi per FreeIPA DC + ~2.5Gi control plane → **one DC per 8GB node**"
+        - label: Identity/data node is on **NVMe, never SD** (SD corrupts under DB load)
+        - label: "Target is not **rv2** for k8s/FreeIPA (riscv64 — IPA client only)"
+        - label: "Headroom re-measured now (`kubectl top nodes`), not quoted from an old doc"
+
+  - type: textarea
+    id: gates
+    attributes:
+      label: Gates that must clear first
+      placeholder: |
+        e.g. dc2 needs a >=8GB NVMe node to exist;
+        DDI promotion needs ADR-0009 gates (a) memory, (b) proven useful, (c) explicit delegation decision.
+    validations:
+      required: false
+
+  - type: textarea
+    id: done
+    attributes:
+      label: Definition of done
+      value: |
+        - [ ] Change is in git (manifest/overlay), not hand-applied
+        - [ ] Verified live (name the command and paste output)
+        - [ ] `docs/architecture/topology.md` diagram updated if placement changed
+        - [ ] Status synced: README `## Status`, `docs/MASTER_PLAN.md`, `docs/WORKLOG.md`
+    validations:
+      required: false
