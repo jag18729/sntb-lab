@@ -14,6 +14,17 @@
 #
 # Still required out-of-band (never in git): Secret "artemis-admin" (keys: user,
 # password) in namespace "messaging". See the bring-up runbook.
+#
+# CAPACITY (learned 2026-07-26): this single k3d node cannot host the two
+# FreeIPA DCs (~2.6Gi resident) AND the broker AND a client pod. Under that
+# co-tenancy the broker is OOMKilled (exit 137) regardless of its own heap.
+# The project's "one DC per 8GB node" rule applies to the laptop too. When
+# testing messaging on the dev tier, scale the dev DCs down first:
+#   kubectl --context k3d-sntb-local -n identity scale sts freeipa-dc1 freeipa-dc2 --replicas=0
+# The real directory lives on the rke2-local staging tier and pi2, so the dev
+# DCs are disposable. Drive the broker from a SEPARATE pod (or the workstation
+# CLI, as messaging/artemis/scripts/validate.sh does) rather than `exec`ing the
+# artemis CLI into the broker pod: that starts a second JVM in the same cgroup.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
@@ -33,6 +44,29 @@ patches:
       - op: add
         path: /spec/volumeClaimTemplates/0/spec/storageClassName
         value: local-path
+      # Laptop-size the broker. The base is sized for pi2 (16GB Pi): the
+      # generated artemis.profile hardcodes -Xmx2G, which against the base's
+      # 2560Mi limit leaves ~512Mi for metaspace/threads/direct buffers ->
+      # OOMKilled (exit 137, observed 9 restarts on 2026-07-26). On this k3d
+      # node the two FreeIPA DCs already push memory limits to ~110%
+      # overcommit, so the dev tier gets a small heap and a matching ceiling.
+      # JAVA_ARGS_APPEND lands AFTER the profile's -Xmx2G on the JVM command
+      # line (bin/artemis), and the last -Xmx wins. The profile itself lives on
+      # the PVC and is only generated on first boot, so env is the right lever.
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: JAVA_ARGS_APPEND
+          value: "-Xms128m -Xmx512m"
+      # 1536Mi, not 1Gi: the `artemis producer/consumer` CLI spawns a SECOND JVM
+      # inside this container (same cgroup), so broker heap + client heap +
+      # overhead must both fit or the exec is OOMKilled mid-test (exit 137,
+      # observed 2026-07-26). Still well under the base's 2560Mi.
+      - op: replace
+        path: /spec/template/spec/containers/0/resources
+        value:
+          requests: {cpu: 100m, memory: 256Mi}
+          limits: {cpu: "1", memory: 1536Mi}
   # Drop the nightly backup CronJob + its PVC on the dev tier: it references the
   # pi2-only sntb/artemis:2.55.0 image and backups are a homelab concern.
   - target:
