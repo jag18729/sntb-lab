@@ -21,6 +21,26 @@ the Service in the admin console (name + ports), the host advertises it with
 > port actually listens — which is why the RKE2 VM must join the tailnet itself, and why
 > pi2 forwards to **NodePorts** rather than to the MetalLB IP `192.168.50.60`.
 
+> [!warning] Constraint 0 — the service host must be a **tagged node**
+> `tailscale serve --service=...` refuses with **`service hosts must be tagged nodes`** on a
+> user-owned device. Defining the Service in the console is not enough; the advertising
+> host has to carry an ACL tag. One-time setup:
+>
+> 1. **Access Controls** → add a tag owner:
+>    ```json
+>    "tagOwners": { "tag:sntb": ["autogroup:admin"] }
+>    ```
+> 2. **Tag the host.** For an existing node, the console is easiest:
+>    Machines → the node → ⋯ → *Edit ACL tags* → add `tag:sntb`. For a new node, tag it at
+>    first login: `tailscale up --advertise-tags=tag:sntb`.
+>
+> Know what tagging changes before doing it to a production node: a tagged device is
+> governed **solely by ACL rules** — it loses the implicit access a user-owned device has.
+> With the default allow-all policy nothing breaks; with a restrictive policy you can cut
+> yourself off from the box. Tagged nodes also stop expiring, which is what you want for
+> servers. **Check your ACL policy before tagging pi2** — it is the identity root of trust
+> and the path you administer it over.
+
 > [!warning] Constraint 2 — **TCP only**
 > Layer-4 Services carry TCP. UDP needs Linux layer-3 endpoints and extra OS setup. This
 > matters for FreeIPA: Kerberos and DNS both prefer UDP. See the caveats below.
@@ -35,7 +55,8 @@ the VM must advertise the Service itself.
 ```sh
 # in the VM (Rocky 9)
 orb -m rke2 sudo sh -c 'curl -fsSL https://tailscale.com/install.sh | sh'
-orb -m rke2 sudo tailscale up            # follow the auth URL it prints
+# tag it at first login so it is eligible to host a Service (Constraint 0)
+orb -m rke2 sudo tailscale up --advertise-tags=tag:sntb    # follow the auth URL it prints
 ```
 
 Console → **Services → Define a Service**: name `rke2-api`, ports `tcp:6443`.
