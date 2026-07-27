@@ -1,0 +1,65 @@
+name: "Bug"
+description: Something in the lab is broken. Root-cause it, don't paper over it.
+title: "bug: <symptom>"
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        House rule (from the bug ledger in [`docs/WORKLOG.md`](../../docs/WORKLOG.md)):
+        **symptom → hypothesis → targeted diagnostic → fix in git → lesson recorded.**
+        Fix the manifest, not the live cluster — the cluster is disposable.
+
+  - type: dropdown
+    id: subsystem
+    attributes:
+      label: Subsystem
+      options: [identity (Auth Server), messaging, ddi, network lab, cluster/infra, docs/CI]
+    validations:
+      required: true
+
+  - type: dropdown
+    id: tier
+    attributes:
+      label: Tier / host
+      options: [dev k3d (Mac), staging rke2-local (Mac), prod pi2 K3s, ThinkStation, other fleet host]
+    validations:
+      required: true
+
+  - type: textarea
+    id: symptom
+    attributes:
+      label: Symptom
+      description: What you observed, verbatim. Include exit codes and the exact error.
+    validations:
+      required: true
+
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics gathered
+      description: |
+        Triage order that has actually paid off here — check the node before the configs.
+      value: |
+        - [ ] `kubectl top nodes` / `uptime` (load or memory pressure fakes DNS/LDAP failures)
+        - [ ] `kubectl logs` — if EMPTY, read the persisted journal on the PVC (`journalctl --directory`)
+        - [ ] pod/container exit code
+        - [ ] `make hl-health-status` (identity only)
+    validations:
+      required: false
+
+  - type: textarea
+    id: rootcause
+    attributes:
+      label: Root cause (fill in once proven, not guessed)
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: closeout
+    attributes:
+      label: Close-out
+      options:
+        - label: Fixed in git (manifest/script), not just live
+        - label: Lesson added to `docs/WORKLOG.md` bug ledger
+        - label: A CI invariant was added if it could regress silently

@@ -305,3 +305,25 @@ hl-health-status:
 	tail -n +2 $$TMP | jq -r '.[].result' | sort | uniq -c; \
 	echo "non-SUCCESS checks (WARNING passes the gate, ERROR/CRITICAL fail it):"; \
 	tail -n +2 $$TMP | jq -r '.[] | select(.result != "SUCCESS") | .result + " " + .source + " " + .check'
+
+# ---- validation (same checks CI runs; see .github/workflows/validate.yml) ----
+# Offline only: builds manifests and checks secret hygiene. Touches no cluster.
+OVERLAYS := identity/freeipa/overlays/local identity/freeipa/overlays/rke2-local \
+            identity/freeipa/overlays/homelab identity/freeipa/backup \
+            messaging/artemis/overlays/homelab messaging/artemis/overlays/local
+
+.PHONY: validate
+
+validate:
+	@fail=0; \
+	for d in $(OVERLAYS); do \
+		if kustomize build $$d >/dev/null 2>/tmp/sntb-kz.err; then \
+			echo "  OK    $$d"; \
+		else \
+			echo "  FAIL  $$d"; sed 's/^/        /' /tmp/sntb-kz.err; fail=1; \
+		fi; \
+	done; \
+	if git ls-files | grep -E '(^|/)\.env(\.|$$)' | grep -v '\.env\.example$$'; then \
+		echo "  FAIL  a real .env file is tracked"; fail=1; \
+	else echo "  OK    no tracked .env"; fi; \
+	exit $$fail

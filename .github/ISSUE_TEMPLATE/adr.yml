@@ -1,0 +1,50 @@
+name: "Decision (ADR)"
+description: Propose an architectural decision before building it.
+title: "adr: <decision>"
+labels: ["decision"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Accepted decisions land as `docs/decisions/NNNN-kebab-title.md` with
+        `## Context` / `## Decision` / `## Consequences`. Next free number: check
+        [`docs/decisions/`](../../docs/decisions/).
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      description: The forces at play. What makes this a decision rather than a task?
+    validations:
+      required: true
+
+  - type: textarea
+    id: options
+    attributes:
+      label: Options considered
+      description: Include the ones you rejected and why — that is the part worth keeping.
+    validations:
+      required: true
+
+  - type: textarea
+    id: decision
+    attributes:
+      label: Proposed decision
+    validations:
+      required: true
+
+  - type: textarea
+    id: consequences
+    attributes:
+      label: Consequences
+      description: What becomes easier, what becomes harder, and what it gates.
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: closeout
+    attributes:
+      label: Close-out
+      options:
+        - label: ADR file written and merged
+        - label: Superseded ADRs updated to point at it

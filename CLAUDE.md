@@ -50,6 +50,17 @@ Every kubectl call is context-pinned on purpose (OrbStack's built-in k8s steals 
   `ddi/compose/.env`(+`.env.admin`). SOPS+age is a phase-5 future item.
 - **Manifests are the source of truth; the cluster is disposable.** Fix in git, not live.
 
+## CI/CD and tickets (ADR-0012)
+
+- **Before pushing:** `make validate` (kustomize builds + secret hygiene). CI runs the same
+  plus kubeconform, FreeIPA **invariant regression checks**, shellcheck/actionlint, and a
+  relative-link check — `.github/workflows/validate.yml`.
+- **Deploys are not automatic.** `.github/workflows/deploy-identity.yml` is
+  `workflow_dispatch`-only, defaults to `diff`, needs the tier name typed to `apply`, and
+  sits behind the `homelab-prod` environment. Never add `ipa-restore`/`hl-redeploy` to it.
+- **Work is tracked as issues**, using the forms in `.github/ISSUE_TEMPLATE/` (enrollment,
+  bug, scaling, ADR). Seed the Auth Server backlog with `scripts/seed-issues.sh --apply`.
+
 ## Safety guardrails
 
 - **`dc1` is the live production identity root of trust.** No blind changes to any live host

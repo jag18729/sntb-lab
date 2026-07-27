@@ -1,0 +1,180 @@
+# Validate everything that can be checked without touching a live host.
+# The Auth Server (FreeIPA dc1) is the lab's root of trust: manifests are the
+# source of truth, so a broken manifest must fail here, never on pi2.
+# Local parity: `make validate` runs the same manifest + secret-hygiene checks.
+name: validate
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  manifests:
+    name: kustomize build (${{ matrix.overlay }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        overlay:
+          - identity/freeipa/overlays/local
+          - identity/freeipa/overlays/rke2-local
+          - identity/freeipa/overlays/homelab
+          - identity/freeipa/backup
+          - messaging/artemis/overlays/homelab
+          - messaging/artemis/overlays/local
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install kustomize + kubeconform
+        run: |
+          curl -sSL "https://raw.githubusercontent.com/kubernetes-sigs/kustomize/master/hack/install_kustomize.sh" | bash
+          sudo mv kustomize /usr/local/bin/
+          curl -sSL "https://github.com/yannh/kubeconform/releases/latest/download/kubeconform-linux-amd64.tar.gz" \
+            | tar xz kubeconform
+          sudo mv kubeconform /usr/local/bin/
+
+      - name: Build overlay
+        run: |
+          kustomize build "${{ matrix.overlay }}" > rendered.yaml
+          test -s rendered.yaml   # empty render is a failure, not a pass
+
+      - name: Validate against Kubernetes schemas
+        # CRDs (MetalLB IPAddressPool, RKE2 HelmChartConfig) have no upstream schema.
+        run: kubeconform -strict -ignore-missing-schemas -summary rendered.yaml
+
+  identity-invariants:
+    name: identity invariants (auth server)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install kustomize
+        run: |
+          curl -sSL "https://raw.githubusercontent.com/kubernetes-sigs/kustomize/master/hack/install_kustomize.sh" | bash
+          sudo mv kustomize /usr/local/bin/
+
+      - name: Assert the hard-won FreeIPA invariants still hold
+        # Each of these encodes a bug that cost a debugging session. See
+        # docs/WORKLOG.md bug ledger and identity/freeipa/README.md "Invariants".
+        run: |
+          set -euo pipefail
+          out=$(kustomize build identity/freeipa/overlays/homelab)
+
+          check() { # check <pattern> <why>
+            if grep -qE "$1" <<<"$out"; then
+              echo "  OK    $2"
+            else
+              echo "  FAIL  $2  (missing: $1)"; exit 1
+            fi
+          }
+
+          check 'publishNotReadyAddresses: true' 'Services publish NotReady addresses (replica conncheck dials back — Bug 6)'
+          check 'PrivateTmp=false'               'httpd PrivateTmp drop-in present (gssproxy socket visibility — Bug 4)'
+          check 'medium: Memory'                 '/dev/shm is memory-backed (389-DS BDB region files — Bug 2)'
+          check 'port: 443'                      'probes/gates reference 443, the last port to open (Bug 3)'
+
+          # A liveness probe on a DC is a known-bad pattern: restarting a DC
+          # mid-operation does more damage than a slow DC.
+          if grep -q 'livenessProbe' <<<"$out"; then
+            echo "  FAIL  a livenessProbe was added to a domain controller"; exit 1
+          fi
+          echo "  OK    no livenessProbe on the DCs (deliberate)"
+
+  secret-hygiene:
+    name: secret hygiene
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: No secret material may be committed
+        # Secrets are out-of-band by design: freeipa-passwords, artemis-admin,
+        # ddi/compose/.env(.admin). Only .env.example (placeholders) is tracked.
+        run: |
+          set -euo pipefail
+          fail=0
+
+          if git ls-files | grep -E '(^|/)\.env(\.|$)' | grep -v '\.env\.example$'; then
+            echo "FAIL: a real .env file is tracked"; fail=1
+          fi
+
+          # Placeholders must still be placeholders in the tracked example.
+          if [ -f ddi/compose/.env.example ] && ! grep -q 'REPLACE_ME' ddi/compose/.env.example; then
+            echo "FAIL: ddi/compose/.env.example no longer contains REPLACE_ME placeholders"; fail=1
+          fi
+
+          # Literal passwords in manifests (secretKeyRef is the correct pattern).
+          if git ls-files '*.yaml' '*.yml' | xargs grep -nE '^[^#]*(password|PASSWORD):[[:space:]]*["'"'"']?[A-Za-z0-9+/]{12,}' \
+             | grep -v 'secretKeyRef' | grep -v '\.example'; then
+            echo "FAIL: literal password value in a manifest"; fail=1
+          fi
+
+          [ "$fail" -eq 0 ] && echo "  OK    no secret material tracked"
+          exit "$fail"
+
+  lint:
+    name: lint (shell, yaml, actions)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: shellcheck
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
+          # -S warning: style nits shouldn't block a homelab PR.
+          find . -name '*.sh' -not -path './.git/*' -print0 | xargs -0 shellcheck -S warning
+
+      - name: actionlint
+        run: |
+          bash <(curl -sSL https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash)
+          ./actionlint -color
+
+      - name: yaml parses
+        run: |
+          python3 - <<'PY'
+          import sys, pathlib, yaml
+          bad = []
+          for p in pathlib.Path('.').rglob('*.y*ml'):
+              if '.git' in p.parts:
+                  continue
+              try:
+                  list(yaml.safe_load_all(p.read_text()))
+              except Exception as e:
+                  bad.append(f"{p}: {e}")
+          print("\n".join(bad) if bad else "  OK    all YAML parses")
+          sys.exit(1 if bad else 0)
+          PY
+
+  docs:
+    name: docs links
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Relative links resolve
+        # Docs cross-link heavily (OPERATIONS -> runbooks -> ADRs). A dead link
+        # in a runbook is a real outage-time cost.
+        run: |
+          python3 - <<'PY'
+          import re, sys, pathlib
+          broken = []
+          for md in pathlib.Path('.').rglob('*.md'):
+              if '.git' in md.parts:
+                  continue
+              for text, link in re.findall(r'\[([^\]]*)\]\(([^)]+)\)', md.read_text()):
+                  if re.match(r'^(https?:|mailto:|#)', link):
+                      continue
+                  target = (md.parent / link.split('#')[0]).resolve()
+                  if not target.exists():
+                      broken.append(f"{md}: [{text}]({link})")
+          print("\n".join(broken) if broken else "  OK    all relative links resolve")
+          sys.exit(1 if broken else 0)
+          PY

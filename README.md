@@ -92,6 +92,11 @@ bug's root cause, and what's next. Five k8s-specific bugs were found and fixed
 getting FreeIPA to install (GSSAPI/PrivateTmp, PTR leaks, conncheck vs readiness).
 All documented there.
 
+**Contributing?** `make validate` before you push (CI runs the same checks, plus FreeIPA
+invariant and secret-hygiene gates). Work is tracked as issues via the forms in
+[.github/ISSUE_TEMPLATE/](.github/ISSUE_TEMPLATE/); deploys to the live Auth Server are
+human-gated ([ADR-0012](docs/decisions/0012-ci-cd-and-issue-workflow.md)).
+
 **Operating or scaling this?** Start with [CLAUDE.md](CLAUDE.md) (agent/human on-ramp),
 then [docs/OPERATIONS.md](docs/OPERATIONS.md) (what-runs-where + day-2),
 [docs/SCALING.md](docs/SCALING.md) (cross-node roadmap), and
