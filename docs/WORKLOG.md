@@ -448,7 +448,7 @@ Known open items (not blockers):
 ### Completed
 
 - Phase 0 done: OrbStack (native arm64 engine), k3d v5.9.0, kubectl, kustomize installed.
-- Repo created and pushed: https://github.com/jag18729/sntb (private, HTTPS remote w/ gh credentials. SSH key not available in the working environment).
+- Repo created and pushed: https://github.com/jag18729/sntb-lab (private, HTTPS remote w/ gh credentials. SSH key not available in the working environment).
 - Cluster `sntb-local` created (k3s v1.35.5), CoreDNS overrides applied, namespace + generated `freeipa-passwords` secret in place (`make show-password`).
 - Confirmed `quay.io/freeipa/freeipa-server:rocky-9` pulls and runs natively on arm64; systemd boots fine under k3d with `privileged: true`.
 

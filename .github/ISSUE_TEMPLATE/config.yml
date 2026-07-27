@@ -1,11 +1,11 @@
 blank_issues_enabled: true
 contact_links:
   - name: Operations manual (what runs where, day-2 commands)
-    url: https://github.com/jag18729/sntb/blob/main/docs/OPERATIONS.md
+    url: https://github.com/jag18729/sntb-lab/blob/main/docs/OPERATIONS.md
     about: Read this before opening an ops ticket — the answer is often already here.
   - name: Scaling plan (cross-node roadmap)
-    url: https://github.com/jag18729/sntb/blob/main/docs/SCALING.md
+    url: https://github.com/jag18729/sntb-lab/blob/main/docs/SCALING.md
     about: Node inventory, capacity rules, and the ordered roadmap.
   - name: Agent / newcomer on-ramp
-    url: https://github.com/jag18729/sntb/blob/main/CLAUDE.md
+    url: https://github.com/jag18729/sntb-lab/blob/main/CLAUDE.md
     about: Fleet placement, deploy tiers, conventions, and the safety guardrails.
