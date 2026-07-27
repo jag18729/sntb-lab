@@ -41,6 +41,38 @@ the Service in the admin console (name + ports), the host advertises it with
 > servers. **Check your ACL policy before tagging pi2** — it is the identity root of trust
 > and the path you administer it over.
 
+> [!warning] Constraint 0b — approve via **autoApprovers**, and re-advertise afterwards
+> Console approval of a service host proved unreliable here (2026-07-26): advertisements
+> sat unapproved, and `service-host` never appeared in the node's CapMap. The declarative
+> path is more dependable — put this in the tailnet policy file:
+>
+> ```jsonc
+> "autoApprovers": {
+>     "routes":   { "192.168.50.0/24": ["tag:sntb"] },
+>     "exitNode": ["tag:sntb"],
+>     "services": {
+>         "svc:artemis":  ["tag:sntb"],
+>         "svc:ipa":      ["tag:sntb"],
+>         "svc:rke2-api": ["tag:sntb"],
+>     },
+> },
+> ```
+>
+> **Auto-approvers are not retroactive.** They only fire when Tailscale *first receives* an
+> advertisement, so after saving the policy you must re-advertise:
+>
+> ```sh
+> # routes / exit node
+> sudo tailscale set --advertise-routes= --advertise-exit-node=false
+> sudo tailscale set --advertise-exit-node --advertise-routes=192.168.50.0/24
+> # services
+> sudo tailscale serve clear svc:<name>      # then re-run the serve commands below
+> ```
+>
+> This worked immediately for **routes and exit node** (`PrimaryRoutes` populated,
+> `ExitNodeOption: True`). Service VIPs did **not** issue by the same route — see the
+> "Known gap" section at the end.
+
 > [!warning] Constraint 2 — **TCP only**
 > Layer-4 Services carry TCP. UDP needs Linux layer-3 endpoints and extra OS setup. This
 > matters for FreeIPA: Kerberos and DNS both prefer UDP. See the caveats below.
@@ -173,6 +205,37 @@ Turn an endpoint off by re-issuing the command with `off`:
 ```sh
 sudo tailscale serve --service=svc:artemis --tcp=61616 tcp://localhost:30616 off
 ```
+
+## Known gap — Service VIPs not issuing (as of 2026-07-26)
+
+Everything on the host side is in place and verified, but **no Service has been assigned a
+VIP**, so the three MagicDNS names do not resolve. State at the end of the session:
+
+| Checked | Result |
+|---|---|
+| pi2 tagged | `tag:sntb` ✅ |
+| pi2 `AdvertiseServices` | `['svc:artemis', 'svc:ipa']` ✅ |
+| `rke2-staging` VM | joined, tagged, advertising `svc:rke2-api` ✅ |
+| pi2 `service-host` capability | **absent** ❌ |
+| `dig @100.100.100.100 artemis\|ipa\|rke2-api...` | **no answer** (from the Mac *and* from pi2) ❌ |
+| Same query for `pi2.tailnet-name.ts.net` | resolves — so MagicDNS itself is healthy |
+
+Ruled out along the way: plan gating (Services are available on the Free plan during public
+beta), a stale client netmap (pi2 sees the same thing the workstation does), and port
+mismatch (Service port lists were corrected to match what is advertised).
+
+The missing `service-host` capability is the tell: the coordination server has not granted
+the node service-host status, so no VIP is minted. Next things to try: confirm each
+Service's *definition* still lists exactly the advertised ports, re-check for a pending
+approval under Services → *Service hosts*, and if it still does not issue, treat it as a
+beta-side issue worth a Tailscale support thread.
+
+**What does work today, and is the more useful outcome:** pi2 is an approved **exit node**
+and **subnet router** for `192.168.50.0/24` (`ExitNodeOption: True`,
+`PrimaryRoutes: ['192.168.50.0/24']`), verified by routing the workstation's traffic through
+it. Note this does *not* fix the workstation's own LAN access: macOS keeps routing
+`192.168.50.0/24` out `en0` because it is the local subnet, which is exactly where the TCP
+filter lives (issue #13).
 
 ## Related
 
