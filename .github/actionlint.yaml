@@ -1,0 +1,7 @@
+# actionlint config.
+# `sntb` is our custom self-hosted runner label: a fleet host with Tailscale
+# reachability and a kubeconfig for the pi2 cluster. GitHub-hosted runners
+# cannot reach the lab, so deploys must run there. See ADR-0012.
+self-hosted-runner:
+  labels:
+    - sntb
