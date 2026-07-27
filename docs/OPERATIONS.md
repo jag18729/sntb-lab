@@ -229,5 +229,6 @@ bug is found/fixed or a phase completes.
 - Enroll a host: [`runbooks/client-enrollment.md`](runbooks/client-enrollment.md)
 - Cross-platform testing: [`runbooks/testing-macos.md`](runbooks/testing-macos.md) ·
   [`runbooks/testing-windows.md`](runbooks/testing-windows.md)
+- Reach subsystems over the tailnet: [`runbooks/tailscale-services.md`](runbooks/tailscale-services.md)
 - Deferred federation: [ADR-0011](decisions/0011-defer-cross-host-federation.md)
 - System integration map: [`architecture/system-integration.md`](architecture/system-integration.md)

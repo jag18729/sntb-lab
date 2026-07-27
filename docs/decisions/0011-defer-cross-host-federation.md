@@ -36,11 +36,17 @@ joined realm.
 When it is revisited, the intended shape (captured so it isn't re-derived) is:
 
 1. **Mesh exposure: the Tailscale Kubernetes operator.** Install it on each cluster and
-   expose each DC Service onto the tailnet with a stable `ts.net` MagicDNS name + 100.x
-   IP. This is the cleanest per-service exposure and works identically on OrbStack and
-   Rancher Desktop. (Alternatives considered: per-host subnet routers advertising each
-   cluster's MetalLB range; host Tailscale + NodePort port-mapping — both messier for
-   FreeIPA's many ports.)
+   expose each DC Service onto the tailnet with a stable MagicDNS name under the tailnet
+   **`tailnet-name.ts.net`** + a 100.x IP. This is the cleanest per-service exposure
+   and works identically on OrbStack and Rancher Desktop. (Alternatives considered:
+   per-host subnet routers advertising each cluster's MetalLB range; host Tailscale +
+   NodePort port-mapping — both messier for FreeIPA's many ports.)
+
+   Note the identity-binding trap that applies to *any* mesh exposure of FreeIPA:
+   Kerberos principals and the TLS cert are bound to `dc1.ipa.sntb.lab`, so clients must
+   keep using that name and have it resolve to the mesh address — never connect by the
+   mesh name directly. Worked example in
+   [`../runbooks/tailscale-services.md`](../runbooks/tailscale-services.md).
 2. **Realm: a dedicated, disposable test realm** (e.g. domain `fed.sntb.lab`, realm
    `FED.SNTB.LAB`) so the experiment never collides with the future Pi prod
    `IPA.SNTB.LAB`.
